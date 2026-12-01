@@ -9,7 +9,7 @@
     const has = new Set([...stints, ...boxes, ...acts].map(x => x.event_id));
     const now = Date.now();
     const rows = events.filter(e => e.kind === "match" && e.starts_at && e.status !== "annule" && T[e.team_season_id] && new Date(e.starts_at).getTime() < now - 2 * 3600e3)
-      .map(e => ({ e, team: T[e.team_season_id], noScore: e.score_us == null || e.score_them == null, noStats: !has.has(e.id) && !e.live }))
+      .map(e => ({ e, team: T[e.team_season_id], noScore: e.score_us == null || e.score_them == null, noStats: !has.has(e.id) && !e.live && !e.forfait }))
       .filter(r => r.noScore || r.noStats).sort((a, b) => a.e.starts_at.localeCompare(b.e.starts_at));
     return { rows, teams: [...new Set(teams.map(x => x.team.name))] };
   }
@@ -30,11 +30,13 @@
         return h("div", { class: "item", style: "flex-wrap:wrap;gap:10px" },
           h("div", { style: "flex:1;min-width:210px" }, h("strong", {}, r.team + (e.opponent ? " — " + e.opponent : "")),
             h("div", { class: "sub" }, K().cap(K().dayFmt.format(new Date(e.starts_at))) + " · " + K().hm(e.starts_at)),
-            h("div", { class: "chips" }, r.noScore ? h("span", { class: "pill bad" }, "Score manquant") : h("span", { class: "pill ok" }, "Score " + e.score_us + " – " + e.score_them), r.noStats ? h("span", { class: "pill warn" }, "Stats non saisies") : h("span", { class: "pill ok" }, "Stats saisies"))),
+            h("div", { class: "chips" }, r.noScore ? h("span", { class: "pill bad" }, "Score manquant") : h("span", { class: "pill ok" }, "Score " + e.score_us + " – " + e.score_them), e.forfait ? h("span", { class: "pill warn" }, e.forfait === "adverse" ? "Forfait adverse" : "Notre forfait") : r.noStats ? h("span", { class: "pill warn" }, "Stats non saisies") : h("span", { class: "pill ok" }, "Stats saisies"))),
           h("div", { class: "btns wrap", style: "align-items:center" },
             r.noScore ? [us, them, h("button", { class: "small", onclick: async () => {
               if (us.value === "" || them.value === "") { U().toast("Écris les deux scores."); return; }
               const c = await DB.get("events", e.id); c.score_us = Math.max(0, +us.value); c.score_them = Math.max(0, +them.value); c.status = "joue"; await DB.save("events", c); U().toast("Score enregistré."); rerender(); } }, "Valider")] : null,
+            r.noScore ? [h("button", { class: "small ghost", onclick: async () => { const c = await DB.get("events", e.id); Object.assign(c, { forfait: "adverse", score_us: 20, score_them: 0, status: "joue" }); await DB.save("events", c); U().toast("Forfait adverse enregistré (20–0)."); rerender(); } }, "Forfait adverse"),
+              h("button", { class: "small ghost", onclick: async () => { const c = await DB.get("events", e.id); Object.assign(c, { forfait: "nous", score_us: 0, score_them: 20, status: "joue" }); await DB.save("events", c); U().toast("Notre forfait enregistré (0–20)."); rerender(); } }, "Notre forfait")] : null,
             h("button", { class: "small ghost", onclick: () => U().setView({ name: "match", id: e.id }) }, Icon("ball", 16), r.noStats ? "Saisir les stats" : "Feuille de match")));
       })) : U().empty("check", rows.length ? "Rien dans ce filtre" : "Tout est à jour", rows.length ? "Change de filtre pour voir les autres matchs." : "Tous les matchs joués ont leur score et leurs stats.", null),
     ];

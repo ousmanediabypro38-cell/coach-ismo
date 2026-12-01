@@ -47,7 +47,7 @@
   }
   const result = e => e.score_us == null || e.score_them == null ? null
     : e.score_us > e.score_them ? { l: "Victoire", c: "ok" } : e.score_us < e.score_them ? { l: "Défaite", c: "bad" } : { l: "Nul", c: "warn" };
-  const resultChip = e => { const r = e.kind === "match" ? result(e) : null; return r ? h("span", { class: "pill " + r.c }, r.l + " " + e.score_us + " – " + e.score_them) : null; };
+  const resultChip = e => { const r = e.kind === "match" ? result(e) : null; return r ? h("span", { class: "pill " + r.c }, (e.forfait ? (e.forfait === "adverse" ? "Forfait adverse · " : "Notre forfait · ") : r.l + " ") + e.score_us + " – " + e.score_them) : (e.kind === "match" && e.forfait ? h("span", { class: "pill warn" }, e.forfait === "adverse" ? "Forfait adverse" : "Notre forfait") : null); };
 
   // ---------- opérations en direct ----------
   async function startPeriod(e) {
@@ -235,6 +235,7 @@
       await DB.save("events", cur); saved.textContent = "Enregistré ✓"; rerender();
     };
     const res = result(e);
+    const forf = forfaitSelect(e, rerender);
 
     // --- contrôle de cohérence ---
     const warns = periods.filter(q => stints.some(s => s.period === q)).map(q => {
@@ -257,6 +258,7 @@
       h("div", { class: "chips" }, res ? h("span", { class: "pill " + res.c }, res.l) : null,
         h("button", { class: "small ghost", onclick: () => U().setView({ name: "playtime", id: e.team_season_id, from: e.id }) }, "Temps de jeu de la saison")),
       h("section", { class: "card" }, h("h3", { class: "tight" }, "Résultat"),
+        U().field("Forfait", forf),
         h("div", { class: "two" }, U().field("Nous", us), U().field(e.opponent || "Adversaire", them)),
         periods.length ? h("div", {}, h("p", { class: "sub" }, "Score par période (facultatif)"),
           h("div", { class: "pscores" }, periods.map((q, i) => h("div", { class: "stintrow" }, h("span", { class: "psl" }, periodName(e, q)), pin[i].us, h("span", { class: "sub" }, "–"), pin[i].them)))) : null,
@@ -333,6 +335,18 @@
     ];
   }
 
+  // Forfait : liste déroulante partagée (feuille de match et fiche de la rencontre)
+  function forfaitSelect(e, rerender) {
+    const forf = h("select", {}, [["", "Match normal"], ["adverse", "Forfait de l'adversaire"], ["nous", "Forfait de notre équipe"]].map(([k, l]) => h("option", { value: k, selected: (e.forfait || "") === k }, l)));
+    forf.addEventListener("change", async () => {
+      const cur = await DB.get("events", e.id); cur.forfait = forf.value || null;
+      if (cur.forfait && cur.score_us == null && cur.score_them == null) { cur.score_us = cur.forfait === "adverse" ? 20 : 0; cur.score_them = cur.forfait === "adverse" ? 0 : 20; }
+      if (cur.forfait && cur.status !== "annule") cur.status = "joue";
+      await DB.save("events", cur); U().toast(cur.forfait ? "Forfait enregistré (score " + cur.score_us + "–" + cur.score_them + ", modifiable dans la feuille de match)." : "Forfait retiré."); rerender();
+    });
+    return forf;
+  }
+
   // ---------- carte dans la fiche de la rencontre ----------
   function eventCard(e) {
     if (e.kind !== "match") return null;
@@ -340,6 +354,7 @@
     return h("section", { class: "card matchcard" },
       h("div", { class: "row tight" }, h("h3", { class: "tight" }, "Match"), r ? h("span", { class: "pill " + r.c }, r.l + " " + e.score_us + " – " + e.score_them) : e.live ? h("span", { class: "pill warn" }, "En cours") : null),
       h("p", { class: "sub" }, r ? "Résultat enregistré. Ouvre la feuille pour le temps de jeu et le bilan." : "Feuille de match, changements en direct, résultat et temps de jeu."),
+      U().field("Forfait", forfaitSelect(e, () => U().setView({ name: "event", id: e.id }))),
       h("div", { class: "btns wrap" },
         h("button", { onclick: () => U().setView({ name: "match", id: e.id }) }, Icon("ball", 18), e.live ? "Reprendre le suivi" : started || r ? "Ouvrir la feuille de match" : "Feuille de match"),
         h("button", { class: "ghost", onclick: () => U().setView({ name: "convoc", id: e.id }) }, Icon("users", 18), "Convocation et présences"),

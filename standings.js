@@ -216,6 +216,7 @@
       h("div", { class: "btns wrap" },
         h("button", { class: "small", onclick: async () => { const cur = await save(false); if (!cur) return; const ok = await refresh(cur, team, true); rerender(); } }, Icon("refresh", 18), "Mettre à jour maintenant"),
         h("button", { class: "small ghost", onclick: async () => { if (await save(true)) rerender(); } }, "Enregistrer"),
+        h("button", { class: "small ghost", onclick: () => window.FfbbTest && window.FfbbTest.run(pouleId(poule.value) || ts.standings_poule) }, "Tester la connexion FFBB"),
         h("button", { class: "small ghost", onclick: async () => { const r = await window.Live.test(); U().toast(r); } }, "Tester les scores en direct"),
         ts.standings_url ? h("a", { class: "btnlink", href: ts.standings_url, target: "_blank", rel: "noopener noreferrer" }, "Ouvrir sur la FFBB") : null,
         h("button", { class: "small ghost", onclick: async () => { const t = JSON.stringify({ poule: window.__standingsRaw || "aucune réponse", lives: window.__livesRaw || "pas testé" }).slice(0, 2500); try { await navigator.clipboard.writeText(t); U().toast("Diagnostic copié : colle-le dans le chat."); } catch (e) { U().toast(t.slice(0, 200)); } } }, "Copier le diagnostic")));
