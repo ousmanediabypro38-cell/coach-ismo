@@ -81,6 +81,7 @@
     return [
       h("div", { class: "row" }, h("h2", {}, "Calendrier"),
         h("div", { class: "btns" },
+          h("button", { class: "small ghost", onclick: () => U().setView({ name: "matchTodo" }) }, Icon("alert", 18), "À compléter"),
           h("button", { class: "small", onclick: () => U().setView({ name: "eventForm" }) }, Icon("plus", 18), "Rencontre"),
           h("button", { class: "small ghost", onclick: () => U().setView({ name: "venues" }) }, Icon("pin", 18), "Lieux"),
           h("button", { class: "small ghost", onclick: () => U().setView({ name: "import" }) }, Icon("upload", 18), "Importer"))),

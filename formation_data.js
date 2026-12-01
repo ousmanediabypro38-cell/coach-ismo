@@ -1,9 +1,24 @@
 // Contenu de la formation BF jeunes 2026-2027 : vidéos Drive, protocoles du formateur, conseils du stage 1x1.
 (function () {
   const V = id => "https://drive.google.com/file/d/" + id + "/view?usp=drivesdk";
-  const G1 = "1 contre 1 — coach espagnol", G2 = "Jeu rapide — coach Ferran";
+  const G3 = "Vidéos du stage BF (dossier Vidéos)", G1 = "1 contre 1 — coach espagnol", G2 = "Jeu rapide — coach Ferran";
   const v = (g, title, id, mb) => ({ g, title, url: V(id), mb });
   const VIDEOS = [
+    v(G3, "Vidéo 62 (WhatsApp du 30/11)", "1eKcwrAwxEbzdY7_YWWceSBHAe87CPwlE", 10),
+    v(G3, "Vidéo 63 (WhatsApp du 30/11)", "17izTFG14YI-y5ZOd5yAuJ-Wg1TCSN08h", 12),
+    v(G3, "Vidéo 64 (WhatsApp du 30/11)", "1HSIqIQRRbfdpPnloxgpbCib18USO63Hn", 22),
+    v(G3, "Vidéo 65 (WhatsApp du 30/11)", "1ks89bIBGJgQ7WtQcX4GkU36vFRBYNWmc", 41),
+    v(G3, "Vidéo 66 (WhatsApp du 30/11)", "1vwTeK0B9HHrqLR4hB0sEZQCjUPck3aqT", 49),
+    v(G3, "Vidéo 67 (WhatsApp du 30/11)", "1mQn9WWE1XaI2EYd_YjKTZtSG6GyvXsIo", 54),
+    v(G3, "Vidéo 68 (WhatsApp du 30/11)", "1WxkAexbDHYDfprOETrnYKvGiUtQCWwcr", 33),
+    v(G3, "Vidéo 69 (WhatsApp du 30/11)", "11EUYZc2IhLe0zS4nQoOspEZhxSwc-MGX", 82),
+    v(G3, "Vidéo 70 (WhatsApp du 30/11)", "1Lvf2AWMMGNLAO7bM0TwLaYjSxhQwV6C4", 59),
+    v(G3, "Vidéo 71 (WhatsApp du 30/11)", "1x88gjJyjkTjGwKZTZY6_hVi3etTFSSLm", 111),
+    v(G3, "Vidéo 72 (WhatsApp du 30/11)", "1B-yahSwNhz20uFZ7827en0GV9eHQB4xJ", 66),
+    v(G3, "Vidéo 73 (WhatsApp du 30/11)", "1A7_QjB27ViiNjwYCGfGy7yhBSOqc3tPe", 135),
+    v(G3, "Vidéo 74 (WhatsApp du 30/11)", "1GBRHcRx7L1qZHzbqyYLl9MCF6UZGp1B5", 109),
+    v(G3, "Vidéo 75 (WhatsApp du 30/11)", "1niYgwP7Ff3zeG8ePVz7KAawY_TmYn28Z", 117),
+    v(G3, "Vidéo 76 (WhatsApp du 30/11)", "14Gwif4SXHMfHtamFO9QT2-xQvIs8xpEk", 184),
     v(G1, "01 · Introduction", "1mFmXp-ZxZkPiyXNlQSk_jj7LK7t-wU21", 340),
     v(G1, "02 · EX1 — Échauffement défensif en slalom avec ballon", "1WFC5sv_04muvGO68jI2OGqpIw_-9A52R", 211),
     v(G1, "03 · EX2 — Démarquage et réception", "1AHVch-uUG1eVHAYUKpKqaB3rWLPS5ugm", 448),
@@ -141,7 +156,7 @@ TOUTES LES PASSES DOIVENT ÊTRE FORTES ET VITES.
     c("Avec ballon", "Anticiper et agir avec détermination pour capter un éventuel rebond offensif."),
   ];
   window.FormationSeed = { VIDEOS, PROTOCOLES, CONSEILS, G1, G2,
-    FOLDERS: [["Coach espagnol — dossiers Drive", "Coach espagnol (tout le dossier)", "https://drive.google.com/drive/folders/1vHfwBfiAGyVRX7yqG-gsePXnIeNLLz2O"],
+    FOLDERS: [["Dossiers Drive", "Vidéos du stage BF (15 vidéos)", "https://drive.google.com/drive/folders/1zvYQvJLBsYP7SpqIVvkeOaRMUYAEIE2-"],["Coach espagnol — dossiers Drive", "Coach espagnol (tout le dossier)", "https://drive.google.com/drive/folders/1vHfwBfiAGyVRX7yqG-gsePXnIeNLLz2O"],
       ["Coach espagnol — dossiers Drive", "1 contre 1 (13 vidéos + PDF)", "https://drive.google.com/drive/folders/19GLNWTW9x4XQ4xDMDcnbXXLwBZH1Njwe"],
       ["Coach espagnol — dossiers Drive", "Jeu rapide (vidéos de Ferran)", "https://drive.google.com/drive/folders/19C4xHcWlbG549s-UkKMhje3M2REtjBZ9"],
       ["Coach espagnol — dossiers Drive", "PDF « Situations pédagogiques : le 1 contre 1 » (Vichy)", "https://drive.google.com/file/d/1cwugiKLlVe4QEOaKEslx8t8fSgFatN1W/view?usp=drivesdk"],

@@ -104,10 +104,10 @@
 
   // ---------- liste ----------
   async function listView() {
-    if (!(await DB.getMeta("formation_seed_v61")) && (await DB.live("formations")).length) { try { await seed(); await DB.setMeta("formation_seed_v61", 1); } catch (e) { console.warn(e); } }
+    if (!(await DB.getMeta("formation_seed_v62")) && (await DB.live("formations")).length) { try { await seed(); await DB.setMeta("formation_seed_v62", 1); } catch (e) { console.warn(e); } }
     const [fs, its] = await Promise.all([DB.live("formations"), DB.live("formation_items")]);
     fs.sort((a, b) => (a.position || 0) - (b.position || 0));
-    const seedBtn = h("button", { onclick: async () => { const n = await seed(); await DB.setMeta("formation_seed_v61", 1); U().toast(n ? n + " éléments ajoutés." : "Tout est déjà là."); U().setView({ name: "formations" }); } }, Icon("upload", 18), "Ajouter mes documents BF jeunes et DETB");
+    const seedBtn = h("button", { onclick: async () => { const n = await seed(); await DB.setMeta("formation_seed_v62", 1); U().toast(n ? n + " éléments ajoutés." : "Tout est déjà là."); U().setView({ name: "formations" }); } }, Icon("upload", 18), "Ajouter mes documents BF jeunes et DETB");
     const q = (window.__fq || "").trim().toLowerCase();
     const search = h("input", { type: "search", placeholder: "Chercher un conseil, une vidéo, un exercice…", value: window.__fq || "" });
     search.addEventListener("change", () => { window.__fq = search.value; U().setView({ name: "formations" }); });

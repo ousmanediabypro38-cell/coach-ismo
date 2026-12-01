@@ -13,6 +13,7 @@
     const hello = (new Date().getHours() < 18 ? "Bonjour" : "Bonsoir") + " coach Ismo";
     const dateTxt = K().cap(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" }).format(new Date()));
     const rerender = () => U().setView({ name: "accueil" });
+    let todoN = 0; try { todoN = window.TodoUtil ? (await window.TodoUtil.list()).rows.length : 0; } catch (e) {}
 
     const ev = events.filter(e => e.starts_at && e.status !== "annule").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
     const nextMatch = ev.find(e => e.kind === "match" && new Date(e.starts_at).getTime() >= startToday && !(e.score_us != null && e.score_them != null));
@@ -78,6 +79,7 @@
         window.MatchUtil ? MatchUtil.resultChip(e) : null)))] : null,
       h("h3", {}, "Raccourcis"),
       h("div", { class: "tiles" },
+        tile("alert", "Matchs à compléter", todoN ? todoN + " à renseigner (score, stats)" : "Tout est à jour", { name: "matchTodo" }),
         tile("clipboard", "Nouvelle séance", "Préparer un entraînement", { name: "sessionForm" }),
         tile("calendar", "Nouvelle rencontre", "Match, réunion…", { name: "eventForm" }),
         tile("users", "Mes équipes", "Effectifs et fiches joueurs", { name: "home" }),
@@ -88,7 +90,7 @@
       ),
       ),
       window.Backup ? await Backup.card(rerender) : null,
-      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 61"),
+      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 62"),
     ];
   }
   Object.assign(window.Views, { accueil: view });
