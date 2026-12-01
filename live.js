@@ -8,7 +8,7 @@
   async function fetchLives() {
     let last = null;
     for (const p of ["lives", "live"]) {
-      try { const r = await fetch(BASE + p, { headers: { accept: "application/json" } }); if (!r.ok) { last = new Error("HTTP " + r.status); continue; } const json = await r.json(); try { window.__livesRaw = json; } catch (e) {} return json; }
+      try { const json = window.FfbbFetch ? (await window.FfbbFetch.json(BASE + p)).json : await (await fetch(BASE + p, { headers: { accept: "application/json" } })).json(); try { window.__livesRaw = json; } catch (e) {} return json; }
       catch (e) { last = e; }
     }
     throw last || new Error("indisponible");

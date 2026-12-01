@@ -148,7 +148,7 @@
     const id = pouleId(ts.standings_poule);
     if (!id) { if (manual) U().toast("Renseigne d'abord le numéro de la poule."); return false; }
     const old = await stored(ts);
-    const get = async () => { const r = await fetch(API + id, { headers: { accept: "application/json" } }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
+    const get = async () => { if (window.FfbbFetch) return (await window.FfbbFetch.json(API + id)).json; const r = await fetch(API + id, { headers: { accept: "application/json" } }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
     const empty = j => !j || j.degraded || (!parse(j) && !(parseMatches(j) || []).length);
     let json;
     try {

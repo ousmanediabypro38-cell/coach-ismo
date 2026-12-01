@@ -9,6 +9,19 @@
     catch (e) { return { err: e.name === "AbortError" ? "pas de réponse après 15 s" : String(e.message || e), t: performance.now() - t0 }; }
     finally { clearTimeout(to); }
   }
+  // Accès aux données : direct d'abord ; si le navigateur bloque la réponse (CORS), on passe par un relais public (données de poule publiques).
+  const PROXIES = [["corsproxy.io", u => "https://corsproxy.io/?" + encodeURIComponent(u)], ["allorigins", u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u)]];
+  async function json(url) {
+    const errs = [];
+    const routes = [["direct", u => u], ...PROXIES];
+    for (const [name, mk] of routes) {
+      const q = await timed(mk(url), { headers: { accept: "application/json" } });
+      if (q.err) { errs.push(name + " : " + q.err); continue; }
+      if (!q.r.ok) { errs.push(name + " : HTTP " + q.r.status); continue; }
+      try { return { json: await q.r.json(), via: name }; } catch (e) { errs.push(name + " : réponse illisible"); }
+    }
+    throw new Error(errs.join(" ; "));
+  }
   async function run(poule) {
     const out = h("pre", { class: "diag", style: "white-space:pre-wrap;max-height:50vh;overflow:auto" }, "Test en cours…");
     const verdict = h("p", { style: "font-weight:600" }, "");
@@ -25,7 +38,15 @@
     // 2) la poule
     if (!poule) { log("\n2) Aucun numéro de poule renseigné."); verdict.textContent = "Renseigne d'abord le numéro de la poule."; return; }
     const res = [];
-    for (let i = 1; i <= 3; i++) {
+    const np = await timed(API + poule, { mode: "no-cors" });
+    log("\n2.0) Le service répond-il à la requête de la poule ? " + (np.err ? "NON — " + np.err : "OUI (réponse reçue en " + ms(np.t) + ", mais le navigateur n'a pas le droit de la lire : blocage CORS côté service)"));
+    for (const [name, mk] of PROXIES) {
+      const q = await timed(mk(API + poule), { headers: { accept: "application/json" } });
+      let line = "\n2." + name + ") Via le relais " + name + " : ";
+      if (q.err) line += "échec — " + q.err; else if (!q.r.ok) line += "HTTP " + q.r.status; else { try { const j = await q.r.json(); const rows = window.Standings ? Standings.parse(j) : null, mm = window.Standings ? (Standings.parseMatches(j) || []) : []; line += "OK en " + ms(q.t) + " · " + (j.degraded ? "dégradé · " : "") + "classement : " + (rows ? rows.length + " équipes" : "vide") + " · rencontres : " + mm.length; if (rows || mm.length) res.push({ k: "ok", via: name }); } catch (e) { line += "réponse illisible"; } }
+      log(line);
+    }
+    for (let i = 1; i <= 1; i++) {
       const q = await timed(API + poule, { headers: { accept: "application/json" } });
       let line = "\n2." + i + ") Poule " + poule + " : ";
       if (q.err) { res.push({ k: "net", e: q.err }); line += "ÉCHEC — " + q.err; }
@@ -43,7 +64,9 @@
     }
     const last = res[res.length - 1];
     let v;
-    if (res.some(x => x.k === "ok")) v = "✔ La connexion fonctionne : les données sont bien reçues. Touche « Mettre à jour maintenant ».";
+    const via = res.find(x => x.via);
+    if (res.some(x => x.k === "ok" && !x.via)) v = "✔ La connexion fonctionne : les données sont bien reçues. Touche « Mettre à jour maintenant ».";
+    else if (via) v = "✔ Accès direct bloqué par le service (CORS), mais ça passe par le relais " + via.via + " : l'appli l'utilise maintenant automatiquement. Touche « Mettre à jour maintenant ».";
     else if (a.err) v = "✘ Ta tablette n'atteint pas le service FFBB (réseau, DNS, VPN ou bloqueur de publicités). Essaie un autre Wi-Fi ou les données mobiles, et désactive le bloqueur pour cette appli.";
     else if (last.k === "net") v = "✘ Le service est joignable mais refuse la requête de l'appli (" + last.e + "). Souvent une panne ou un changement du service : rien à régler chez toi.";
     else if (last.k === "http") v = "✘ Le service répond avec une erreur HTTP " + last.s + (last.s >= 500 ? " : il est en panne de son côté." : last.s === 404 ? " : cette poule n'existe pas (vérifie le numéro)." : last.s === 429 ? " : trop de demandes, réessaie dans quelques minutes." : ".");
@@ -51,4 +74,5 @@
     verdict.textContent = v; log("\nConclusion : " + v);
   }
   window.FfbbTest = { run };
+  window.FfbbFetch = { json };
 })();
