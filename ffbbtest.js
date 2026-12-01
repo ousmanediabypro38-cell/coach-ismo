@@ -10,12 +10,14 @@
     finally { clearTimeout(to); }
   }
   // Accès aux données : direct d'abord ; si le navigateur bloque la réponse (CORS), on passe par un relais public (données de poule publiques).
-  const PROXIES = [["corsproxy.io", u => "https://corsproxy.io/?" + encodeURIComponent(u)], ["allorigins", u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u)]];
+  const CFG = window.COACH_CONFIG || {};
+  const RELAY = ["ton relais Supabase", u => CFG.SUPABASE_URL + "/functions/v1/ffbb?path=" + encodeURIComponent(u.replace(HOST + "api/v1/", "")), { apikey: CFG.SUPABASE_KEY, authorization: "Bearer " + CFG.SUPABASE_KEY }];
+  const PROXIES = [RELAY, ["allorigins", u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u)]];
   async function json(url) {
     const errs = [];
     const routes = [["direct", u => u], ...PROXIES];
-    for (const [name, mk] of routes) {
-      const q = await timed(mk(url), { headers: { accept: "application/json" } });
+    for (const [name, mk, hd] of routes) {
+      const q = await timed(mk(url), { headers: { accept: "application/json", ...(hd || {}) } });
       if (q.err) { errs.push(name + " : " + q.err); continue; }
       if (!q.r.ok) { errs.push(name + " : HTTP " + q.r.status); continue; }
       try { return { json: await q.r.json(), via: name }; } catch (e) { errs.push(name + " : réponse illisible"); }
@@ -40,9 +42,9 @@
     const res = [];
     const np = await timed(API + poule, { mode: "no-cors" });
     log("\n2.0) Le service répond-il à la requête de la poule ? " + (np.err ? "NON — " + np.err : "OUI (réponse reçue en " + ms(np.t) + ", mais le navigateur n'a pas le droit de la lire : blocage CORS côté service)"));
-    for (const [name, mk] of PROXIES) {
-      const q = await timed(mk(API + poule), { headers: { accept: "application/json" } });
-      let line = "\n2." + name + ") Via le relais " + name + " : ";
+    for (const [name, mk, hd] of PROXIES) {
+      const q = await timed(mk(API + poule), { headers: { accept: "application/json", ...(hd || {}) } });
+      let line = "\n2) Via " + (name === "allorigins" ? "le relais allorigins" : name) + " : ";
       if (q.err) line += "échec — " + q.err; else if (!q.r.ok) line += "HTTP " + q.r.status; else { try { const j = await q.r.json(); const rows = window.Standings ? Standings.parse(j) : null, mm = window.Standings ? (Standings.parseMatches(j) || []) : []; line += "OK en " + ms(q.t) + " · " + (j.degraded ? "dégradé · " : "") + "classement : " + (rows ? rows.length + " équipes" : "vide") + " · rencontres : " + mm.length; if (rows || mm.length) res.push({ k: "ok", via: name }); } catch (e) { line += "réponse illisible"; } }
       log(line);
     }
