@@ -11,7 +11,7 @@
   }
   // Accès aux données : direct d'abord ; si le navigateur bloque la réponse (CORS), on passe par un relais public (données de poule publiques).
   const CFG = window.COACH_CONFIG || {};
-  const RELAY = ["ton relais Supabase", u => CFG.SUPABASE_URL + "/functions/v1/ffbb?path=" + encodeURIComponent(u.replace(HOST + "api/v1/", "")), { apikey: CFG.SUPABASE_KEY, authorization: "Bearer " + CFG.SUPABASE_KEY }];
+  const RELAY = ["ton relais Supabase", u => CFG.SUPABASE_URL + "/functions/v1/ffbb?path=" + encodeURIComponent(u.replace(HOST + "api/v1/", ""))];
   const PROXIES = [RELAY, ["allorigins", u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u)]];
   async function json(url) {
     const errs = [];
@@ -37,6 +37,9 @@
     // 1) le service est-il joignable ?
     const a = await timed(HOST, { mode: "no-cors" });
     log("\n1) Service FFBB (ffbb-api.desimone.fr) : " + (a.err ? "INJOIGNABLE — " + a.err : "joignable (" + ms(a.t) + ")"));
+    // 1b) le relais Supabase est-il installé ?
+    const rp = await timed(CFG.SUPABASE_URL + "/functions/v1/ffbb?path=ping", {});
+    log("\n1b) Relais Supabase (fonction « ffbb ») : " + (rp.err ? "NON JOIGNABLE — " + rp.err + "\n    → la fonction n'est pas déployée sous le nom exact « ffbb », ou « Verify JWT » est encore activé (à désactiver dans ses réglages)." : rp.r.status === 400 ? "installé et actif ✓" : "répond HTTP " + rp.r.status + (rp.r.status === 401 ? " → « Verify JWT » est encore activé : désactive-le." : rp.r.status === 404 ? " → fonction introuvable : nomme-la exactement « ffbb »." : "")));
     // 2) la poule
     if (!poule) { log("\n2) Aucun numéro de poule renseigné."); verdict.textContent = "Renseigne d'abord le numéro de la poule."; return; }
     const res = [];
