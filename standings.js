@@ -170,6 +170,7 @@
     const s = rows ? summary(rows, meOf(ts, team)) : (old.rank || null);
     await DB.setMeta("standings_" + ts.id, { rows: rows || old.rows || [], rank: s, at: new Date().toISOString(), matches: matches.length ? matches : (old.matches || []), sample, lastTry: new Date().toISOString(), lastErr: null });
     try { await syncCalendar(ts, matches.length ? matches : (old.matches || []), meOf(ts, team), manual); } catch (e) {}
+    try { await reapply(ts); } catch (e) {}
     if (manual && !quiet) U().toast(s ? "Classement mis à jour : " + s : "Classement mis à jour. Indique le nom de ton équipe pour voir ta position.");
     return true;
   }
@@ -197,6 +198,7 @@
     const shownRank = st.rank || ts.standings_rank, when = (st.at || ts.standings_at) ? new Date(st.at || ts.standings_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
     return h("section", { class: "card" }, h("h3", { class: "tight" }, "Classement de la poule"),
       h("p", { class: "sub" }, shownRank ? shownRank + (when ? " · mis à jour le " + when : "") : "Renseigne le numéro de ta poule pour le récupérer automatiquement, ou saisis ta position à la main."),
+      st.prov ? h("p", { class: "sub" }, "Classement provisoire : il inclut les scores que tu as saisis. La prochaine mise à jour FFBB le remplacera.") : null,
       h("p", { class: "sub" }, "Mise à jour automatique au plus toutes les 6 h. Si la FFBB ne répond pas, utilise « Importer depuis la FFBB » (copier-coller) ou la saisie manuelle."),
       rows.length ? h("div", { class: "tbl" }, h("table", { class: "stats" },
         h("thead", {}, h("tr", {}, ["#", "Équipe", "J", "V", "D", "Pts", "Diff."].map((x, i) => h("th", { class: i > 1 ? "r" : "" }, x)))),
@@ -250,5 +252,51 @@
   }
   setTimeout(auto, 6000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(auto, 2500); });
-  window.Standings = { refreshAll, summary, card, refresh, parse, parseMatches, matchOf, findMatches, pending, pouleId, auto, stored, norm, meOf };
+
+  // ---- Classement provisoire : dès qu'un score est saisi dans l'appli, on l'ajoute au classement stocké.
+  // La prochaine mise à jour FFBB remplace tout ; un match déjà compté par la FFBB n'est jamais ajouté deux fois.
+  let muted = 0;
+  const adj = (r, pf, pa, forfLoser, sg) => {
+    if (!r) return; const win = pf > pa, add = (k, v) => { if (r[k] != null) r[k] = (+r[k] || 0) + sg * v; };
+    add("played", 1); add(win ? "won" : "lost", 1); add("pf", pf); add("pa", pa); add("pts", win ? 2 : (forfLoser ? 0 : 1));
+  };
+  async function applyScore(x) {
+    if (muted) return false;
+    try {
+      const e = x && typeof x === "object" ? x : await DB.get("events", x);
+      if (!e || e.kind !== "match" || e.deleted_at || e.status === "annule" || e.score_us == null || e.score_them == null) return false;
+      const teams = await U().loadTeams(), t = teams.find(z => z.ts.id === e.team_season_id); if (!t) return false;
+      const st = await stored(t.ts); if (!st.rows || !st.rows.length) return false;
+      const me = meOf(t.ts, t.team), mk = norm(me), ow = firstWord(e.opponent); if (!mk) return false;
+      const app = (await DB.getMeta("stdapp_" + t.ts.id)) || {}, sig = e.score_us + "-" + e.score_them + "-" + (e.forfait || "");
+      if (app[e.id] && app[e.id].sig === sig) return false;
+      const rows = st.rows.map(r => ({ ...r }));
+      const mine = rows.find(r => norm(r.name).includes(mk)), opp = ow ? rows.find(r => r !== mine && norm(r.name).includes(ow)) : null;
+      if (!mine) return false;
+      const old = app[e.id];
+      if (old && !old.skip) { adj(mine, old.us, old.them, old.forfait === "nous", -1); adj(opp && old.opp === opp.name ? opp : null, old.them, old.us, old.forfait === "adverse", -1); }
+      const done = pending(st.matches || [], [{ ...e, score_us: null }], me).length > 0;   // déjà compté par la FFBB ?
+      if (done) { app[e.id] = { sig, skip: true }; await DB.setMeta("stdapp_" + t.ts.id, app); return false; }
+      adj(mine, e.score_us, e.score_them, e.forfait === "nous", 1); adj(opp, e.score_them, e.score_us, e.forfait === "adverse", 1);
+      if (rows.every(r => r.pts != null)) {
+        rows.sort((a, b) => (b.pts - a.pts) || (((b.pf || 0) - (b.pa || 0)) - ((a.pf || 0) - (a.pa || 0))));
+        rows.forEach((r, i) => r.rank = i + 1);
+      }
+      app[e.id] = { sig, us: e.score_us, them: e.score_them, forfait: e.forfait || null, opp: opp ? opp.name : null };
+      await DB.setMeta("stdapp_" + t.ts.id, app);
+      await DB.setMeta("standings_" + t.ts.id, { ...st, rows, rank: summary(rows, me), prov: true });
+      return true;
+    } catch (err) { return false; }
+  }
+  // Après une vraie mise à jour FFBB : on rejoue les scores saisis que la FFBB n'a pas encore comptés.
+  async function reapply(ts) {
+    const app = (await DB.getMeta("stdapp_" + ts.id)) || {}, ids = Object.keys(app);
+    await DB.setMeta("stdapp_" + ts.id, {});
+    for (const id of ids) await applyScore(id);
+  }
+  (function hook() {
+    if (DB.__stdHook) return; DB.__stdHook = true; const orig = DB.save;
+    DB.save = async function (name, row) { const r = await orig.apply(this, arguments); if (name === "events") setTimeout(() => applyScore(r), 0); return r; };
+  })();
+  window.Standings = { applyScore, mute: d => { muted += d; }, refreshAll, summary, card, refresh, parse, parseMatches, matchOf, findMatches, pending, pouleId, auto, stored, norm, meOf };
 })();

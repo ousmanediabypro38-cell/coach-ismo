@@ -13,7 +13,7 @@
     const hello = (new Date().getHours() < 18 ? "Bonjour" : "Bonsoir") + " coach Ismo";
     const dateTxt = K().cap(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" }).format(new Date()));
     const rerender = () => U().setView({ name: "accueil" });
-    let todoN = 0; try { todoN = window.TodoUtil ? (await window.TodoUtil.list()).rows.length : 0; } catch (e) {}
+    let todoN = 0; try { todoN = window.TodoUtil ? (await window.TodoUtil.list()).rows.filter(r => r.noScore || r.noStats || r.noMis).length : 0; } catch (e) {}
 
     const ev = events.filter(e => e.starts_at && e.status !== "annule").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
     const nextMatch = ev.find(e => e.kind === "match" && new Date(e.starts_at).getTime() >= startToday && !(e.score_us != null && e.score_them != null));
@@ -90,7 +90,7 @@
       ),
       ),
       window.Backup ? await Backup.card(rerender) : null,
-      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 69"),
+      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 70"),
     ];
   }
   Object.assign(window.Views, { accueil: view });

@@ -50,7 +50,7 @@
         pend.length ? boxes.map(({ p, c }) => h("label", { class: "check", style: "display:flex;gap:8px;margin:8px 0" }, c, h("span", {}, p.e.opponent + " : " + p.us + " – " + p.them + (p.m.forfait ? " (forfait)" : "")))) : h("p", { class: "sub" }, me ? "Aucun de ces résultats ne correspond à un de tes matchs sans score." : "Renseigne d'abord « Nom de ton équipe dans le classement » pour que je reconnaisse tes matchs."),
         P.results.length - matched.size > 0 ? h("p", { class: "sub" }, (P.results.length - matched.size) + " autre(s) résultat(s) lu(s) ne concernent pas tes matchs : ignorés.") : null) : null);
     window.Modal.open({ title: "Vérifier avant d'appliquer", body, actions: [{ label: "Annuler", close: true }, { label: "Appliquer", primary: true, disabled: none, onclick: async () => {
-      let n = 0, r = 0;
+      let n = 0, r = 0; S.mute(1); setTimeout(() => S.mute(-1), 2500);
       if (P.rows.length && chkRows.checked) {
         const old = await S.stored(ts);
         await DB.setMeta("standings_" + ts.id, { ...old, rows: P.rows, rank: S.summary(P.rows, me), at: new Date().toISOString(), lastErr: null }); r = P.rows.length;
