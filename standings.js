@@ -144,9 +144,9 @@
   }
   const meOf = (ts, team) => ts.standings_team || (team && (team.club || "")) || "";
 
-  async function refresh(ts, team, manual) {
+  async function refresh(ts, team, manual, quiet) {
     const id = pouleId(ts.standings_poule);
-    if (!id) { if (manual) U().toast("Renseigne d'abord le numéro de la poule."); return false; }
+    if (!id) { if (manual && !quiet) U().toast("Renseigne d'abord le numéro de la poule."); return false; }
     const old = await stored(ts);
     const get = async () => { if (window.FfbbFetch) return (await window.FfbbFetch.json(API + id)).json; const r = await fetch(API + id, { headers: { accept: "application/json" } }); if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); };
     const empty = j => !j || j.degraded || (!parse(j) && !(parseMatches(j) || []).length);
@@ -156,7 +156,7 @@
       if (empty(json)) { await new Promise(r => setTimeout(r, 2500)); try { const j2 = await get(); if (!empty(j2)) json = j2; } catch (e) {} }   // la FFBB répond parfois vide : on réessaie une fois
     } catch (e) {
       await DB.setMeta("standings_" + ts.id, { ...old, lastTry: new Date().toISOString(), lastErr: String(e.message || e) });
-      if (manual) U().toast("Classement automatique impossible (" + (e.message || e) + "). Les dernières données sont conservées." + (old.at ? "" : " Tu peux le saisir à la main.")); return false;
+      if (manual && !quiet) U().toast("Classement automatique impossible (" + (e.message || e) + "). Les dernières données sont conservées." + (old.at ? "" : " Tu peux le saisir à la main.")); return false;
     }
     try { window.__standingsRaw = json; } catch (e) {}
     const rows = parse(json), matches = parseMatches(json) || [];
@@ -164,13 +164,13 @@
     if (!rows && !matches.length) {
       // Réponse vide : on GARDE les dernières données valides (rien n'est effacé).
       await DB.setMeta("standings_" + ts.id, { ...old, lastTry: new Date().toISOString(), lastErr: "vide", sample });
-      if (manual) U().toast(old.at ? "La FFBB renvoie une réponse vide pour l'instant. Je garde les données du " + new Date(old.at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "." : "La poule n° " + id + " renvoie un classement vide. Vérifie le numéro (lien avec ?poule=…).");
+      if (manual && !quiet) U().toast(old.at ? "La FFBB renvoie une réponse vide pour l'instant. Je garde les données du " + new Date(old.at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "." : "La poule n° " + id + " renvoie un classement vide. Vérifie le numéro (lien avec ?poule=…).");
       return false;
     }
     const s = rows ? summary(rows, meOf(ts, team)) : (old.rank || null);
     await DB.setMeta("standings_" + ts.id, { rows: rows || old.rows || [], rank: s, at: new Date().toISOString(), matches: matches.length ? matches : (old.matches || []), sample, lastTry: new Date().toISOString(), lastErr: null });
     try { await syncCalendar(ts, matches.length ? matches : (old.matches || []), meOf(ts, team), manual); } catch (e) {}
-    if (manual) U().toast(s ? "Classement mis à jour : " + s : "Classement mis à jour. Indique le nom de ton équipe pour voir ta position.");
+    if (manual && !quiet) U().toast(s ? "Classement mis à jour : " + s : "Classement mis à jour. Indique le nom de ton équipe pour voir ta position.");
     return true;
   }
 
@@ -197,7 +197,7 @@
     const shownRank = st.rank || ts.standings_rank, when = (st.at || ts.standings_at) ? new Date(st.at || ts.standings_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
     return h("section", { class: "card" }, h("h3", { class: "tight" }, "Classement de la poule"),
       h("p", { class: "sub" }, shownRank ? shownRank + (when ? " · mis à jour le " + when : "") : "Renseigne le numéro de ta poule pour le récupérer automatiquement, ou saisis ta position à la main."),
-      st.lastErr && st.at ? h("p", { class: "sub warnline" }, "La FFBB ne répond pas correctement pour l'instant (" + st.lastErr + "). Je garde les dernières données reçues, du " + when + ". Nouvel essai automatique plus tard.") : null,
+      h("p", { class: "sub" }, "Mise à jour automatique au plus toutes les 6 h. Si la FFBB ne répond pas, utilise « Importer depuis la FFBB » (copier-coller) ou la saisie manuelle."),
       rows.length ? h("div", { class: "tbl" }, h("table", { class: "stats" },
         h("thead", {}, h("tr", {}, ["#", "Équipe", "J", "V", "D", "Pts", "Diff."].map((x, i) => h("th", { class: i > 1 ? "r" : "" }, x)))),
         h("tbody", {}, rows.map(r => h("tr", { class: meKey && norm(r.name).includes(meKey) ? "me" : "" }, h("td", {}, r.rank), h("td", {}, r.name), h("td", { class: "r" }, r.played ?? "—"), h("td", { class: "r" }, r.won ?? "—"), h("td", { class: "r" }, r.lost ?? "—"), h("td", { class: "r strong" }, r.pts ?? "—"),
@@ -216,6 +216,7 @@
       h("div", { class: "btns wrap" },
         h("button", { class: "small", onclick: async () => { const cur = await save(false); if (!cur) return; const ok = await refresh(cur, team, true); rerender(); } }, Icon("refresh", 18), "Mettre à jour maintenant"),
         h("button", { class: "small ghost", onclick: async () => { if (await save(true)) rerender(); } }, "Enregistrer"),
+        h("button", { class: "small", onclick: async () => { const cur = await save(false); if (cur) window.FfbbImport.open(cur, team, rerender); } }, Icon("copy", 16), "Importer depuis la FFBB"),
         h("button", { class: "small ghost", onclick: () => window.FfbbTest && window.FfbbTest.run(pouleId(poule.value) || ts.standings_poule) }, "Tester la connexion FFBB"),
         h("button", { class: "small ghost", onclick: async () => { const r = await window.Live.test(); U().toast(r); } }, "Tester les scores en direct"),
         ts.standings_url ? h("a", { class: "btnlink", href: ts.standings_url, target: "_blank", rel: "noopener noreferrer" }, "Ouvrir sur la FFBB") : null,
@@ -231,13 +232,23 @@
       for (const x of ts) {
         if (!pouleId(x.standings_poule)) continue;
         const last = x.standings_checked || 0; let lastLocal = 0; try { lastLocal = +localStorage.getItem("ismo_std_" + x.id) || 0; } catch (e) {}
-        if (Date.now() - Math.max(last, lastLocal) < EVERY) continue;
+        let forced = false; try { forced = !localStorage.getItem("ismo_std_v69"); } catch (e) {}
+        if (!forced && Date.now() - Math.max(last, lastLocal) < EVERY) continue;
         try { localStorage.setItem("ismo_std_" + x.id, String(Date.now())); } catch (e) {}
         await refresh(x, teams.find(t => t.id === x.team_id), false);
       }
+      try { localStorage.setItem("ismo_std_v69", "1"); } catch (e) {}
     } catch (e) {} finally { running = false; }
+  }
+  // Mise à jour de toutes les poules maintenant (bouton « Mettre à jour les poules »)
+  async function refreshAll() {
+    const [ts, teams] = await Promise.all([DB.live("team_seasons"), DB.live("teams")]);
+    let ok = 0, ko = 0;
+    for (const x of ts) { if (!pouleId(x.standings_poule)) continue; const t = teams.find(t => t.id === x.team_id); (await refresh(x, t, true, true)) ? ok++ : ko++; }
+    U().toast(ok + " poule(s) mise(s) à jour" + (ko ? ", " + ko + " sans réponse (données conservées)" : "") + ".");
+    return { ok, ko };
   }
   setTimeout(auto, 6000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(auto, 2500); });
-  window.Standings = { card, refresh, parse, parseMatches, matchOf, findMatches, pending, pouleId, auto, stored, norm, meOf };
+  window.Standings = { refreshAll, summary, card, refresh, parse, parseMatches, matchOf, findMatches, pending, pouleId, auto, stored, norm, meOf };
 })();

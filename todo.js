@@ -21,7 +21,7 @@
     const chip = (on, l, f) => h("button", { class: "chip" + (on ? " on" : ""), onclick: () => { f(); rerender(); } }, l);
     return [
       h("div", { class: "row" }, h("div", {}, h("h2", {}, "Matchs à compléter"), h("p", { class: "sub" }, rows.length ? rows.length + " match(s) joué(s) avec un score ou des stats manquants, du plus ancien au plus récent." : "Tout est à jour.")),
-        h("button", { class: "ghost", onclick: () => U().setView({ name: "cal" }) }, Icon("calendar", 18), "Calendrier")),
+        h("div", { class: "btns" }, h("button", { class: "small", onclick: async e => { e.currentTarget.disabled = true; try { await window.Standings.refreshAll(); } finally { rerender(); } } }, Icon("refresh", 18), "Mettre à jour les poules"), h("button", { class: "ghost", onclick: () => U().setView({ name: "cal" }) }, Icon("calendar", 18), "Calendrier"))),
       h("div", { class: "chips filter" }, chip(!flt.what, "Tous", () => flt.what = ""), chip(flt.what === "score", "Score manquant (" + rows.filter(r => r.noScore).length + ")", () => flt.what = "score"), chip(flt.what === "stats", "Stats non saisies (" + rows.filter(r => r.noStats).length + ")", () => flt.what = "stats")),
       teams.length > 1 ? h("div", { class: "chips filter" }, chip(!flt.team, "Toutes les équipes", () => flt.team = ""), teams.map(t => chip(flt.team === t, t, () => flt.team = t))) : null,
       shown.length ? h("section", { class: "card" }, shown.map(r => {
