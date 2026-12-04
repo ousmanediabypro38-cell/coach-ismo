@@ -15,7 +15,10 @@
   const TZ = "Europe/Paris";
   const monthFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, month: "short" });
   const dayNum = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, day: "numeric" });
-  const state = { filter: [], scope: "future", editBlock: null, newKind: null, lib: { q: "", kind: "" } };
+  const state = { filter: [], scope: "future", editBlock: null, editSid: null, newKind: null, lib: { q: "", kind: "" }, draft: null };
+  const DKEY = "ismo_blockdraft";
+  try { state.draft = JSON.parse(localStorage.getItem(DKEY) || "null"); } catch (e) {}
+  const putDraft = d => { state.draft = d; try { d ? localStorage.setItem(DKEY, JSON.stringify(d)) : localStorage.removeItem(DKEY); } catch (e) {} };
 
   window.CarnetState = state;
 
@@ -63,6 +66,9 @@
         h("div", { class: "btns" }, h("button", { class: "ghost", onclick: () => U().setView({ name: "importJson" }) }, Icon("upload", 18), "Importer"),
           h("button", { onclick: () => U().setView({ name: "sessionForm" }) }, Icon("plus", 18), "Nouvelle séance"))),
       tabs("sessions"),
+      (() => { const d = state.draft, ses = d && c.sessions.find(x => x.id === d.sid); if (!ses) return null;
+        return h("button", { class: "item btnitem", style: "border-color:var(--green)", onclick: () => U().setView({ name: "session", id: ses.id }) },
+          h("div", { style: "flex:1;text-align:left" }, h("strong", {}, "Bloc en cours de saisie"), h("div", { class: "sub" }, (d.d && d.d.title ? d.d.title + " — " : "") + (ses.title || "Séance") + " · " + teamName(ses, c) + ". Appuie pour reprendre où tu t'étais arrêté.")), Icon("chevR", 18)); })(),
       h("div", { class: "chips filter" }, scope("future", "À venir"), scope("past", "Passées"),
         c.teams.map(x => h("button", { class: "chip" + (state.filter.includes(x.ts.id) ? " on" : ""), onclick: () => {
           state.filter = state.filter.includes(x.ts.id) ? state.filter.filter(i => i !== x.ts.id) : [...state.filter, x.ts.id]; U().setView({ name: "carnet" });
@@ -122,28 +128,68 @@
   }
 
   // ---------- présences et groupes ----------
-  async function attendanceSection(s, rerender) {
-    if (!s.team_season_id) return h("p", { class: "sub" }, "Choisis une équipe pour la séance afin de faire l'appel.");
+  const nameOf = p => [p.first_name || p.prenom, p.last_name || p.nom].filter(Boolean).join(" ") || "Joueur";
+  // Données communes à « Présences » et « Faire les équipes » : effectif + joueurs invités de la séance.
+  async function attData(s, rerender) {
     const [mem, pl, att] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("session_attendance")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
     const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id])
       .map(m => ({ m, p: P[m.player_id] }))
       .sort((a, b) => (a.m.jersey_number ?? 999) - (b.m.jersey_number ?? 999) || (a.p.last_name || a.p.nom || "").localeCompare(b.p.last_name || b.p.nom || ""));
-    if (!roster.length) return h("p", { class: "sub" }, "Aucun joueur dans l'effectif de cette équipe.");
     const mine = Object.fromEntries(att.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
-    const nameOf = p => [p.first_name || p.prenom, p.last_name || p.nom].filter(Boolean).join(" ") || "Joueur";
-    const set = async (p, patch) => {
+    const inRoster = new Set(roster.map(r => r.p.id));
+    const guests = Object.values(mine).filter(a => !inRoster.has(a.player_id) && P[a.player_id]).map(a => ({ m: null, p: P[a.player_id], guest: true }))
+      .sort((a, b) => nameOf(a.p).localeCompare(nameOf(b.p)));
+    const set = async (p, patch, quiet) => {
       const cur = mine[p.id] || { id: await attId(s.id, p.id), session_id: s.id, player_id: p.id, status: "present", group_label: null };
       const next = { ...cur, ...patch };
       if (next.status !== "present") next.group_label = null;
       const wasComplete = roster.every(r => mine[r.p.id]), lastOne = roster.filter(r => !mine[r.p.id]).length === 1 && !mine[p.id];
       await DB.save("session_attendance", next); rerender();
-      if (lastOne && !wasComplete && window.PresenceUtil) setTimeout(() => window.PresenceUtil.confirm(s, rerender), 250);   // dernier joueur noté : fenêtre de confirmation
+      if (lastOne && !wasComplete && window.PresenceUtil && !quiet) setTimeout(() => window.PresenceUtil.confirm(s, rerender), 250);   // dernier joueur noté : fenêtre de confirmation
     };
-    const status = p => (mine[p.id] ? mine[p.id].status : null);
-    const count = k => roster.filter(r => status(r.p) === k).length;
-    const noted = roster.filter(r => status(r.p)).length;
-    const groupCounts = GROUPS.map(g => [g, roster.filter(r => mine[r.p.id] && mine[r.p.id].status === "present" && mine[r.p.id].group_label === g).length]).filter(x => x[1]);
+    return { roster, guests, mine, P, set, all: [...roster, ...guests], status: p => (mine[p.id] ? mine[p.id].status : null) };
+  }
+
+  // Ajout d'un joueur qui n'est pas dans l'équipe (essai, autre club, joueur de passage)
+  async function addGuest(s, d, rerender) {
+    const pl = await DB.live("players"), inRoster = new Set(d.roster.map(r => r.p.id)), already = new Set(d.guests.map(g => g.p.id));
+    const others = pl.filter(p => !inRoster.has(p.id) && !already.has(p.id)).sort((a, b) => (b.guest ? 1 : 0) - (a.guest ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
+    const pick = h("select", {}, h("option", { value: "" }, "— choisir un joueur déjà connu —"),
+      others.map(p => h("option", { value: p.id }, nameOf(p) + (p.guest ? " (invité" + (p.guest_club ? ", " + p.guest_club : "") + ")" : ""))));
+    const fn = h("input", { placeholder: "Prénom" }), ln = h("input", { placeholder: "Nom (facultatif)" }), club = h("input", { placeholder: "Club d'origine (facultatif)" });
+    const body = h("div", {}, h("p", { class: "sub" }, "Le joueur est ajouté à cette séance seulement. Il n'entre pas dans ton effectif."),
+      U().field("Joueur déjà connu", pick), h("p", { class: "sub", style: "text-align:center" }, "ou nouveau joueur"), U().field("Prénom", fn), U().field("Nom", ln), U().field("Club d'origine", club));
+    window.Modal.open({ title: "Ajouter un joueur invité", body, actions: [{ label: "Annuler", close: true }, { label: "Ajouter", primary: true, close: true, onclick: async () => {
+      let pid = pick.value;
+      if (!pid) {
+        if (!fn.value.trim() && !ln.value.trim()) { U().toast("Choisis un joueur ou écris un prénom."); return false; }
+        const p = await DB.save("players", { first_name: fn.value.trim() || null, last_name: ln.value.trim() || null, guest: true, guest_club: club.value.trim() || null });
+        pid = p.id;
+      }
+      await DB.save("session_attendance", { id: await attId(s.id, pid), session_id: s.id, player_id: pid, status: "present", group_label: null });
+      U().toast("Joueur invité ajouté."); rerender();
+    } }] });
+  }
+
+  async function attendanceSection(s, rerender) {
+    if (!s.team_season_id) return h("p", { class: "sub" }, "Choisis une équipe pour la séance afin de faire l'appel.");
+    const d = await attData(s, rerender), { roster, guests, mine, set, status } = d;
+    const addBtn = h("button", { class: "small ghost", onclick: () => addGuest(s, d, rerender) }, Icon("plus", 16), "Joueur invité");
+    if (!roster.length && !guests.length) return h("div", {}, h("p", { class: "sub" }, "Aucun joueur dans l'effectif de cette équipe."), addBtn);
+    const count = k => d.all.filter(r => status(r.p) === k).length;
+    const noted = d.all.filter(r => status(r.p)).length;
+    const groupCounts = GROUPS.map(g => [g, d.all.filter(r => mine[r.p.id] && mine[r.p.id].status === "present" && mine[r.p.id].group_label === g).length]).filter(x => x[1]);
+    const rowOf = ({ m, p, guest }) => {
+      const st = status(p), a = mine[p.id];
+      return h("div", { class: "att-row" },
+        h("div", { class: "att-name" }, h("span", { class: "num" }, m && m.jersey_number != null ? String(m.jersey_number) : guest ? "+" : "–"), h("span", {}, nameOf(p), guest ? h("small", { class: "sub", style: "margin-left:6px" }, "invité" + (p.guest_club ? " · " + p.guest_club : "")) : null)),
+        h("div", { class: "seg", role: "group", "aria-label": "Présence de " + nameOf(p) }, Object.entries(ATT).map(([k, l]) =>
+          h("button", { type: "button", class: "segb " + k + (st === k ? " on" : ""), onclick: () => set(p, { status: k }) }, l)),
+          guest ? h("button", { type: "button", class: "segb", "aria-label": "Retirer de la séance", onclick: async () => { await DB.remove("session_attendance", mine[p.id]); rerender(); } }, Icon("trash", 14)) : null),
+        st === "present" ? h("div", { class: "seg grp", role: "group", "aria-label": "Groupe de " + nameOf(p) }, GROUPS.map(g =>
+          h("button", { type: "button", class: "segb" + (a.group_label === g ? " on" : ""), "aria-label": "Groupe " + g, onclick: () => set(p, { group_label: a.group_label === g ? null : g }, true) }, g))) : h("div", { class: "seg grp ph" }));
+    };
     return h("div", {},
       h("div", { class: "row tight" },
         h("div", { class: "sub" }, noted ? count("present") + " présent" + (count("present") > 1 ? "s" : "") + ", " + count("absent") + " absent" + (count("absent") > 1 ? "s" : "") + ", " + count("blesse") + " blessé" + (count("blesse") > 1 ? "s" : "")
@@ -151,16 +197,28 @@
         h("button", { class: "small ghost", onclick: async () => { for (const r of roster) if (!mine[r.p.id]) { const id = await attId(s.id, r.p.id); await DB.save("session_attendance", { id, session_id: s.id, player_id: r.p.id, status: "present", group_label: null }); } rerender(); } }, Icon("check", 16), "Tous présents")),
       h("div", { class: "btns wrap", style: "margin:8px 0" },
         h("button", { class: "small ghost", onclick: () => window.PresenceUtil.byList(s, rerender) }, Icon("users", 16), "Appel par liste de prénoms"),
-        h("button", { class: "small", onclick: () => window.PresenceUtil.confirm(s, rerender) }, Icon("check", 16), "Valider l'appel")),
-      h("div", { class: "att" }, roster.map(({ m, p }) => {
-        const st = status(p), a = mine[p.id];
-        return h("div", { class: "att-row" },
-          h("div", { class: "att-name" }, h("span", { class: "num" }, m.jersey_number != null ? String(m.jersey_number) : "–"), h("span", {}, nameOf(p))),
-          h("div", { class: "seg", role: "group", "aria-label": "Présence de " + nameOf(p) }, Object.entries(ATT).map(([k, l]) =>
-            h("button", { type: "button", class: "segb " + k + (st === k ? " on" : ""), onclick: () => set(p, { status: k }) }, l))),
-          st === "present" ? h("div", { class: "seg grp", role: "group", "aria-label": "Groupe de " + nameOf(p) }, GROUPS.map(g =>
-            h("button", { type: "button", class: "segb" + (a.group_label === g ? " on" : ""), "aria-label": "Groupe " + g, onclick: () => set(p, { group_label: a.group_label === g ? null : g }) }, g))) : h("div", { class: "seg grp ph" }));
-      })));
+        h("button", { class: "small", onclick: () => window.PresenceUtil.confirm(s, rerender) }, Icon("check", 16), "Valider l'appel"), addBtn),
+      h("div", { class: "att" }, roster.map(rowOf), guests.length ? h("p", { class: "sub", style: "margin:14px 0 2px" }, "Joueurs invités (hors effectif)") : null, guests.map(rowOf)));
+  }
+
+  // Tableau des équipes : uniquement les présents, pour répartir les joueurs en groupes.
+  async function buildTeams(s, rerender) {
+    if (!s.team_season_id) return h("p", { class: "sub" }, "Choisis une équipe pour la séance.");
+    const d = await attData(s, rerender), { mine, set } = d;
+    const here = d.all.filter(r => d.status(r.p) === "present");
+    if (!here.length) return h("p", { class: "sub" }, "Fais d'abord l'appel : les joueurs présents apparaîtront ici pour former les équipes.");
+    const sorted = [...here].sort((a, b) => nameOf(a.p).localeCompare(nameOf(b.p)));
+    const n = g => here.filter(r => mine[r.p.id].group_label === g).length, none = here.filter(r => !mine[r.p.id].group_label).length;
+    return h("div", {},
+      h("div", { class: "sub" }, here.length + " présent" + (here.length > 1 ? "s" : "") + " — " + (GROUPS.map(g => n(g) ? "équipe " + g + " : " + n(g) : null).filter(Boolean).concat(none ? ["sans équipe : " + none] : []).join(", "))),
+      h("div", { class: "att" }, sorted.map(({ m, p, guest }) => {
+        const a = mine[p.id];
+        return h("div", { class: "att-row teamrow" },
+          h("div", { class: "att-name" }, h("span", { class: "num" }, m && m.jersey_number != null ? String(m.jersey_number) : guest ? "+" : "–"), h("span", {}, nameOf(p), guest ? h("small", { class: "sub", style: "margin-left:6px" }, "invité") : null)),
+          h("div", { class: "seg grp", role: "group", "aria-label": "Équipe de " + nameOf(p) }, GROUPS.map(g =>
+            h("button", { type: "button", class: "segb" + (a.group_label === g ? " on" : ""), "aria-label": "Équipe " + g, onclick: () => set(p, { group_label: a.group_label === g ? null : g }, true) }, g))));
+      })),
+      h("button", { class: "small ghost", style: "margin-top:10px", onclick: async () => { for (const r of here) if (mine[r.p.id].group_label) await DB.save("session_attendance", { ...mine[r.p.id], group_label: null }); rerender(); } }, "Tout remettre à zéro"));
   }
 
   // Équipes de la séance, visibles d'un coup d'œil en haut de la fiche
@@ -188,6 +246,11 @@
     const s = await DB.get("sessions", v.id);
     if (!s || s.deleted_at) { U().setView({ name: "carnet" }); return []; }
     const blocks = c.bySession[s.id] || [];
+    if (state.editBlock && state.editSid !== s.id) state.editBlock = null;
+    if (state.draft && state.draft.sid === s.id && !state.editBlock) {   // bloc en cours de saisie quitté sans valider : on le rouvre
+      if (state.draft.bid === "new" || blocks.some(b => b.id === state.draft.bid)) { state.editBlock = state.draft.bid; state.editSid = s.id; state.newKind = state.draft.kind0 || null; }
+      else putDraft(null);
+    }
     const planned = s.duration_min || 90, used = total(blocks);
     const rerender = () => U().setView({ name: "session", id: s.id });
     let cursor = Date.parse(s.starts_at), known = true; // l'heure d'un bloc n'est affichée que si toutes les durées avant lui sont notées
@@ -207,10 +270,10 @@
         h("div", { class: "acts" },
           i > 0 ? h("button", { class: "ghost icononly", "aria-label": "Monter", onclick: () => swap(i - 1) }, Icon("up", 16)) : null,
           i < blocks.length - 1 ? h("button", { class: "ghost icononly", "aria-label": "Descendre", onclick: () => swap(i + 1) }, Icon("down", 16)) : null,
-          h("button", { class: "ghost icononly", "aria-label": "Modifier le bloc", onclick: () => { state.editBlock = b.id; rerender(); } }, Icon("edit", 16)),
+          h("button", { class: "ghost icononly", "aria-label": "Modifier le bloc", onclick: () => { state.editBlock = b.id; state.editSid = s.id; rerender(); } }, Icon("edit", 16)),
           h("button", { class: "ghost icononly danger", "aria-label": "Supprimer le bloc", onclick: async () => { await DB.remove("session_blocks", b); rerender(); } }, Icon("trash", 16))));
     });
-    const startNew = k => { state.editBlock = "new"; state.newKind = k; rerender(); };
+    const startNew = k => { state.editBlock = "new"; state.editSid = s.id; state.newKind = k; rerender(); };
     const bil = (key, label, ph) => {
       const note = h("span", { class: "sub saved" }, "");
       const ta = h("textarea", { rows: 3, placeholder: ph }, s[key] || "");
@@ -220,6 +283,8 @@
     const ven = s.venue_id ? await DB.get("venues", s.venue_id) : null;
     const att = await attendanceSection(s, rerender);
     const gcard = await groupsCard(s);
+    const teamsCard = await buildTeams(s, rerender);
+    if (state.scrollDeroule) { state.scrollDeroule = false; setTimeout(() => { const el = document.getElementById("deroule"); if (el) el.scrollIntoView({ block: "start" }); }, 80); }
     const obsCard = window.SuiviUtil ? await window.SuiviUtil.obsForSession(s, rerender) : null;
     return [
       h("button", { class: "small ghost back", onclick: () => { state.editBlock = null; U().setView({ name: "carnet" }); } }, Icon("chevL", 18), "Carnet"),
@@ -239,7 +304,7 @@
         } }, Icon("trash", 18), "Supprimer")),
       s.objective ? h("section", { class: "card" }, h("h3", { class: "tight" }, "Objectif"), h("p", { style: "margin:8px 0 0;white-space:pre-wrap" }, s.objective)) : null,
       gcard,
-      h("h3", {}, "Déroulé"),
+      h("h3", { id: "deroule" }, "Déroulé"),
       used ? h("div", { class: "sub" }, used + " min notées sur " + planned + (used > planned ? " : dépasse de " + (used - planned) + " min" : " : il reste " + (planned - used) + " min")) : h("div", { class: "sub" }, "Les durées se notent bloc par bloc, à ta façon."),
       used ? h("div", { class: "meter" + (used > planned ? " over" : "") }, h("i", { style: "width:" + Math.min(100, Math.round(used / planned * 100)) + "%" })) : null,
       h("div", { class: "blocks" }, rows.length ? rows : h("p", { class: "sub" }, "Aucun bloc pour l'instant. Ajoute le premier ci-dessous.")),
@@ -247,6 +312,8 @@
       h("div", { class: "quick" }, Object.entries(KINDS).map(([k, l]) => h("button", { class: "chip", onclick: () => startNew(k) }, "+ " + l))),
       h("h3", {}, "Présences et groupes"),
       h("section", { class: "card" }, att),
+      h("h3", {}, "Faire les équipes"),
+      h("section", { class: "card" }, teamsCard),
       h("h3", {}, "Observations des joueurs"),
       h("section", { class: "card" }, obsCard),
       h("h3", {}, "Bilan de la séance"),
@@ -283,10 +350,21 @@
     const dur = h("input", { type: "number", min: 1, step: 1, value: b && hasDur(b) ? b.duration_min : "", placeholder: "à noter" });
     const save = h("input", { type: "checkbox", id: "tolib" });
     let exId = b ? b.exercise_id || null : null;
+    const bid = b ? b.id : "new", planned = s.duration_min || 90, others = total(blocks) - (b && hasDur(b) ? +b.duration_min : 0);
+    const rest = h("div", { class: "restbar" });
+    const upd = () => {
+      const left = planned - others - (+dur.value > 0 ? +dur.value : 0);
+      rest.className = "restbar" + (left < 0 ? " over" : "");
+      rest.replaceChildren(h("b", {}, left >= 0 ? "Il reste " + left + " min" : "Dépasse de " + (-left) + " min"), h("span", {}, " sur " + planned + " min (" + (planned - left) + " min notées" + (+dur.value > 0 ? ", dont ce bloc " + (+dur.value) + " min" : "") + ")"));
+    };
+    const draftNow = () => { const d = f.read(); if (!d.title && !d.setup && !d.description && !d.coaching_points && !d.variants && !d.systems && !d.material && !dur.value) return; putDraft({ sid: s.id, bid, kind0: state.newKind, d, dur: dur.value, at: Date.now() }); };
+    const dr = state.draft && state.draft.sid === s.id && state.draft.bid === bid ? state.draft : null;
+    if (dr) { f.fill(dr.d); dur.value = dr.dur || ""; }
+    upd();
     const pick = h("select", {}, h("option", { value: "" }, "— choisir un exercice enregistré —"));
     DB.live("exercises").then(list => list.sort((a, c) => a.title.localeCompare(c.title)).forEach(x => pick.append(h("option", { value: x.id }, (x.kind ? KINDS[x.kind] + " · " : "") + x.title))));
     pick.addEventListener("change", async () => { if (!pick.value) return; const ex = await DB.get("exercises", pick.value); if (ex) { f.fill(ex); exId = ex.id; } });
-    return h("form", { class: "card", style: "margin:10px 0", onsubmit: async e => {
+    const form = h("form", { class: "card", style: "margin:10px 0", onsubmit: async e => {
       e.preventDefault();
       const d = f.read();
       if (!d.title) return;
@@ -294,13 +372,16 @@
       const data = { ...d, duration_min: dur.value ? Math.max(1, +dur.value) : null, exercise_id: exId };
       if (b) await DB.save("session_blocks", { ...b, ...data });
       else await DB.save("session_blocks", { ...data, session_id: s.id, position: blocks.reduce((m, x) => Math.max(m, x.position), -1) + 1 });
-      state.editBlock = null; state.newKind = null; rerender();
+      putDraft(null); state.editBlock = null; state.newKind = null; state.scrollDeroule = true; rerender();
     } },
+      rest,
       b ? null : U().field("Partir d'un exercice de la bibliothèque", pick),
       f.nodes[0], f.nodes[1], U().field("Durée (minutes)", dur), f.nodes.slice(2),
       b ? null : h("label", { class: "check", for: "tolib" }, save, "Enregistrer aussi dans la bibliothèque d'exercices"),
       h("button", { type: "submit" }, "Enregistrer le bloc"),
-      h("button", { type: "button", class: "ghost", onclick: () => { state.editBlock = null; state.newKind = null; rerender(); } }, "Annuler"));
+      h("button", { type: "button", class: "ghost", onclick: () => { putDraft(null); state.editBlock = null; state.newKind = null; rerender(); } }, "Annuler"));
+    form.addEventListener("input", () => { upd(); draftNow(); }); form.addEventListener("change", draftNow);
+    return form;
   }
 
   // ---------- bibliothèque d'exercices ----------

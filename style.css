@@ -554,3 +554,6 @@ details.mini { margin:14px 0; } details.mini[open] > summary { margin-bottom:8px
 .nr input.num { width:58px; height:46px; text-align:center; font-weight:700; font-size:1.3rem; padding:0; }
 .nr .nm { font-weight:600; } .nr .sm { color:var(--mut); font-size:.85rem; font-weight:400; margin-top:2px; }
 .nr .st { font-size:.78rem; font-weight:700; padding:3px 10px; border-radius:999px; } .nr .st.g { background:rgba(35,181,116,.16); color:#3ccf8b; } .nr .st.a { background:rgba(224,160,42,.16); color:#e0a02a; } .nr .st.r { background:rgba(239,91,80,.16); color:#ef7b72; }
+.restbar { position:sticky; top:0; z-index:4; background:var(--s2); border:1px solid var(--green); border-radius:10px; padding:8px 12px; margin:0 0 10px; font-size:.95rem; }
+.restbar b { color:var(--green-hi); }
+.restbar.over { border-color:var(--amber); } .restbar.over b { color:var(--amber); }
