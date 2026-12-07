@@ -108,7 +108,7 @@
   const fullName = p => [p.first_name, p.last_name].filter(Boolean).join(" ");
 
   // ---------- écrans ----------
-  const TAB = { accueil: "accueil", scores: "scores", routines: "teams", missions: "cal", boxEntry: "cal", matchBilan: "cal", playerSeason: "teams", sessionPrint: "carnet", missionBank: "teams", missionSuivi: "teams", routine: "teams", routineEdit: "teams", home: "teams", team: "teams", teamForm: "teams", playerForm: "teams", cal: "cal", event: "cal", eventForm: "cal", import: "cal", conflicts: "conflicts", carnet: "carnet", session: "carnet", sessionForm: "carnet", library: "carnet", exerciseForm: "carnet", importJson: "carnet", venues: "cal", venue: "cal", venueForm: "cal", oussou: "oussou", note: "oussou", noteForm: "oussou", match: "cal", playtime: "cal", player: "teams", playerPdf: "teams", playbook: "playbook", playEntry: "playbook", playForm: "playbook", playDiagram: "playbook", convoc: "cal", teamLogo: "teams", claudePrep: "accueil", formations: "formation", formation: "formation", formationForm: "formation", formationItem: "formation", formationVideo: "formation", matchTodo: "cal", formationProtocol: "formation" };
+  const TAB = { accueil: "accueil", scores: "scores", routines: "teams", missions: "cal", boxEntry: "cal", matchBilan: "cal", playerSeason: "teams", sessionPrint: "carnet", missionBank: "teams", missionSuivi: "teams", routine: "teams", routineEdit: "teams", home: "teams", team: "teams", teamForm: "teams", playerForm: "teams", cal: "cal", event: "cal", eventForm: "cal", import: "cal", conflicts: "conflicts", carnet: "carnet", session: "carnet", sessionForm: "carnet", library: "carnet", exerciseForm: "carnet", importJson: "carnet", venues: "cal", venue: "cal", venueForm: "cal", oussou: "oussou", note: "oussou", noteForm: "oussou", match: "cal", playtime: "cal", player: "teams", playerPdf: "teams", playbook: "playbook", playEntry: "playbook", playForm: "playbook", playDiagram: "playbook", convoc: "cal", teamLogo: "teams", claudePrep: "accueil", formations: "formation", formation: "formation", formationForm: "formation", formationItem: "formation", formationVideo: "formation", matchTodo: "cal", formationProtocol: "formation", teamStats: "teams", compFormat: "teams" };
   function empty(icon, title, text, action) { return h("div", { class: "empty" }, Icon(icon, 34), h("strong", {}, title), h("p", {}, text), action || null); }
   const app = () => $("app");
   // Même écran redessiné (bouton, présence, case cochée…) : on garde la position de défilement. Autre écran : retour en haut.
@@ -148,7 +148,7 @@
     document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === (TAB[view.name] || "teams")));
     try { const act = document.querySelector("#tabs button.active"); if (act && getComputedStyle(document.getElementById("tabs")).flexDirection === "row") act.scrollIntoView({ inline: "center", block: "nearest" }); } catch (e) {}
     refreshSyncPill(); backBar();
-    lastKey = key; root.style.minHeight = "";
+    lastKey = key; root.style.minHeight = ""; try { window.FS && window.FS.sync(view.name); } catch (e) {}
     window.scrollTo(0, keep ? y : 0);
   }
 
@@ -255,13 +255,14 @@
         h("button", { class: "small ghost", onclick: () => setView({ name: "teamLogo", id: tsId }) }, Icon("edit", 18), "Logo"),
         h("button", { class: "small ghost", onclick: () => window.RoutineUtil && RoutineUtil.open(tsId) }, Icon("clipboard", 18), "Routines"),
         h("button", { class: "small ghost", onclick: () => setView({ name: "missionSuivi", tsId }) }, Icon("check", 18), "Missions"),
+        h("button", { class: "small ghost", onclick: () => setView({ name: "teamStats", tsId }) }, Icon("ball", 18), "Stats de l'équipe"),
         h("button", { class: "small ghost", onclick: () => { if (window.PlaybookState) window.PlaybookState.ts = tsId; setView({ name: "playbook" }); } }, Icon("court", 18), "Playbook"),
         h("button", { class: "small ghost", onclick: () => file.click() }, Icon("upload", 18), "Importer un CSV"), file,
         h("button", { class: "small ghost danger", onclick: async () => {
           if (!confirm("Supprimer cette équipe pour cette saison ? (les joueurs sont gardés)")) return;
           await DB.remove("team_seasons", ts); setView({ name: "home" });
         } }, "Supprimer l'équipe")),
-      window.Standings ? await Standings.card(ts, team, () => render()) : standingsCard(ts),
+      window.Comp ? await Comp.section(ts, team, () => render()) : window.Standings ? await Standings.card(ts, team, () => render()) : standingsCard(ts),
       h("h3", {}, "Effectif (" + roster.length + ")"),
       roster.length ? roster.map(({ m, p }) => h("button", { class: "item btnitem", onclick: () => setView({ name: "player", tsId, mId: m.id }) },
         window.SuiviUtil ? SuiviUtil.avatar(p, "sm") : null,

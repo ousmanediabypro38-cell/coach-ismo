@@ -112,8 +112,9 @@
     }
     return out;
   }
+  const inU = (e, u) => window.Comp ? window.Comp.inUnit(e, u) : e.team_season_id === u.id;   // le match appartient-il à cette compétition ?
   async function syncCalendar(ts, matches, me, manual) {
-    const evs = (await DB.live("events")).filter(e => e.team_season_id === ts.id), fixes = dateFixes(matches, evs, me);
+    const evs = (await DB.live("events")).filter(e => inU(e, ts)), fixes = dateFixes(matches, evs, me);
     if (!fixes.length) return 0;
     const log = ((await DB.getMeta("calchg_" + ts.id)) || []).slice(0, 20), at = new Date().toISOString();
     for (const f of fixes) {
@@ -183,16 +184,20 @@
     const rank = h("input", { type: "text", placeholder: "Ex. 4e · 6 V – 2 D", value: ts.standings_rank || "" });
     const url = h("input", { type: "url", placeholder: "https://… (page classement FFBB)", value: ts.standings_url || "" });
     const save = async toast => {
-      const cur = await DB.get("team_seasons", ts.id), u = url.value.trim(); let ok = true;
+      const cur = await DB.get(ts._comp ? "competitions" : "team_seasons", ts.id), u = url.value.trim(); let ok = true;
       if (u) { try { const x = new URL(u); ok = /^https?:$/.test(x.protocol); } catch (e) { ok = false; } }
       if (!ok) { U().toast("Ce lien ne semble pas valide (il doit commencer par https://)."); return null; }
       if (poule.value.trim() && !pouleId(poule.value)) { U().toast("Je ne trouve pas de numéro de poule dans ce lien. Il doit contenir « ?poule= » ou « /poules/ » suivi du numéro."); return null; }
-      cur.standings_poule = pouleId(poule.value) || null; cur.standings_team = me.value.trim() || null; cur.standings_url = u || null;
+      const pv = pouleId(poule.value) || null;
+      if (ts._comp) cur.poule = pv; else cur.standings_poule = pv;
+      cur.standings_team = me.value.trim() || null; cur.standings_url = u || null;
       if (rank.value.trim() !== (ts.standings_rank || "")) { cur.standings_rank = rank.value.trim() || null; cur.standings_at = new Date().toISOString(); }
-      await DB.save("team_seasons", cur); if (toast) U().toast("Enregistré."); return cur;
+      await DB.save(ts._comp ? "competitions" : "team_seasons", cur);
+      if (ts._comp && ts._comp.id === ts._ts.id) { const t0 = await DB.get("team_seasons", ts._ts.id); if (t0) { Object.assign(t0, { standings_poule: pv, standings_team: cur.standings_team, standings_url: cur.standings_url, standings_rank: cur.standings_rank, standings_at: cur.standings_at }); await DB.save("team_seasons", t0); } }
+      if (toast) U().toast("Enregistré."); return ts._comp ? window.Comp.unit(cur, ts._ts) : cur;
     };
     const rows = Array.isArray(st.rows) ? st.rows : [];
-    const chg = (await DB.getMeta("calchg_" + ts.id)) || [], evs = await DB.live("events"), todo = pending(st.matches, evs.filter(e => e.team_season_id === ts.id), meOf(ts, team)), cal = st.matches || [];
+    const chg = (await DB.getMeta("calchg_" + ts.id)) || [], evs = await DB.live("events"), todo = pending(st.matches, evs.filter(e => inU(e, ts)), meOf(ts, team)), cal = st.matches || [];
     const mk = norm(meOf(ts, team));
     const meKey = norm(meOf(ts, team));
     const shownRank = st.rank || ts.standings_rank, when = (st.at || ts.standings_at) ? new Date(st.at || ts.standings_at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : null;
@@ -212,7 +217,7 @@
         h("div", { class: "tbl" }, h("table", { class: "stats" }, h("tbody", {}, [...cal].sort((a, b) => { const A = mk && (norm(a.home).includes(mk) || norm(a.away).includes(mk)) ? 0 : 1, B = mk && (norm(b.home).includes(mk) || norm(b.away).includes(mk)) ? 0 : 1; return A - B; }).map(m => h("tr", { class: mk && (norm(m.home).includes(mk) || norm(m.away).includes(mk)) ? "me" : "" }, h("td", {}, fmtD(m.date) || m.raw || ""), h("td", {}, m.home), h("td", { class: "r strong" }, m.played ? m.hs + " – " + m.as : "à venir"), h("td", {}, m.away))))))) : null,
       h("details", { class: "mini" }, h("summary", {}, "Diagnostic (si le calendrier n'apparaît pas)"),
         h("p", { class: "sub" }, "Matchs lus : " + cal.length + " · lignes de classement lues : " + rows.length + ". Fais une capture de ce bloc et envoie-la-moi."),
-        h("pre", { class: "diag" }, whyLines(cal, evs.filter(e => e.team_season_id === ts.id), meOf(ts, team)) + "\n\n" + (st.sample || "Touche d'abord « Mettre à jour maintenant »."))),
+        h("pre", { class: "diag" }, whyLines(cal, evs.filter(e => inU(e, ts)), meOf(ts, team)) + "\n\n" + (st.sample || "Touche d'abord « Mettre à jour maintenant »."))),
       U().field("Numéro de la poule (ou colle le lien de la poule)", poule), U().field("Nom de ton équipe dans le classement", me),
       h("details", { class: "mini" }, h("summary", {}, "Saisie manuelle et lien"), U().field("Position et bilan", rank), U().field("Lien de la page classement", url)),
       h("div", { class: "btns wrap" },
@@ -230,7 +235,7 @@
   async function auto() {
     if (running || !navigator.onLine || !window.DB) return; running = true;
     try {
-      const [ts, teams] = await Promise.all([DB.live("team_seasons"), DB.live("teams")]);
+      const [ts, teams] = await Promise.all([window.Comp ? window.Comp.units() : DB.live("team_seasons"), DB.live("teams")]);
       for (const x of ts) {
         if (!pouleId(x.standings_poule)) continue;
         const last = x.standings_checked || 0; let lastLocal = 0; try { lastLocal = +localStorage.getItem("ismo_std_" + x.id) || 0; } catch (e) {}
@@ -244,7 +249,7 @@
   }
   // Mise à jour de toutes les poules maintenant (bouton « Mettre à jour les poules »)
   async function refreshAll() {
-    const [ts, teams] = await Promise.all([DB.live("team_seasons"), DB.live("teams")]);
+    const [ts, teams] = await Promise.all([window.Comp ? window.Comp.units() : DB.live("team_seasons"), DB.live("teams")]);
     let ok = 0, ko = 0;
     for (const x of ts) { if (!pouleId(x.standings_poule)) continue; const t = teams.find(t => t.id === x.team_id); (await refresh(x, t, true, true)) ? ok++ : ko++; }
     U().toast(ok + " poule(s) mise(s) à jour" + (ko ? ", " + ko + " sans réponse (données conservées)" : "") + ".");
@@ -265,7 +270,8 @@
     try {
       const e = x && typeof x === "object" ? x : await DB.get("events", x);
       if (!e || e.kind !== "match" || e.deleted_at || e.status === "annule" || e.score_us == null || e.score_them == null) return false;
-      const teams = await U().loadTeams(), t = teams.find(z => z.ts.id === e.team_season_id); if (!t) return false;
+      const teams = await U().loadTeams(), t0 = teams.find(z => z.ts.id === e.team_season_id); if (!t0) return false;
+      const u = (window.Comp && await window.Comp.unitById(e.competition_id || e.team_season_id)) || t0.ts, t = { ts: u, team: t0.team };
       const st = await stored(t.ts); if (!st.rows || !st.rows.length) return false;
       const me = meOf(t.ts, t.team), mk = norm(me), ow = firstWord(e.opponent); if (!mk) return false;
       const app = (await DB.getMeta("stdapp_" + t.ts.id)) || {}, sig = e.score_us + "-" + e.score_them + "-" + (e.forfait || "");

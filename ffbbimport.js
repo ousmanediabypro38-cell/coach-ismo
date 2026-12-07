@@ -34,7 +34,7 @@
   }
 
   async function preview(ts, team, P, rerender) {
-    const S = window.Standings, me = S.meOf(ts, team), events = (await DB.live("events")).filter(e => e.team_season_id === ts.id);
+    const S = window.Standings, me = S.meOf(ts, team), events = (await DB.live("events")).filter(e => window.Comp ? window.Comp.inUnit(e, ts) : e.team_season_id === ts.id);
     const played = P.results.map(r => ({ ...r, played: true }));
     const pend = me ? S.pending(played, events, me) : [];
     const matched = new Set(pend.map(p => p.m));

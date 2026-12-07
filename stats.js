@@ -64,10 +64,13 @@
   }
 
   // ---- données d'un joueur, match par match ----
-  async function forPlayer(pid, tsId) {
-    const [events, av, stints, actions, boxes] = await Promise.all([DB.live("events"), DB.live("match_availability"), DB.live("match_stints"), DB.live("match_actions"), DB.live("match_boxscores").catch(() => [])]);
-    const now = Date.now(), rows = [];
-    for (const e of events.filter(x => x.team_season_id === tsId && x.kind === "match" && x.status !== "annule").sort((a, b) => a.starts_at.localeCompare(b.starts_at))) {
+  // Phases choisies (brassage, phase 1, phase 2…) : vide = toute la saison. Plusieurs phases peuvent être cochées ensemble.
+  const phaseSel = {};
+  const loadAllData = async () => { const [events, av, stints, actions, boxes] = await Promise.all([DB.live("events"), DB.live("match_availability"), DB.live("match_stints"), DB.live("match_actions"), DB.live("match_boxscores").catch(() => [])]); return { events, av, stints, actions, boxes }; };
+  async function forPlayer(pid, tsId, pre, whole) {
+    const { events, av, stints, actions, boxes } = pre || await loadAllData();
+    const now = Date.now(), rows = [], chosen = !whole && phaseSel[tsId] && phaseSel[tsId].size ? phaseSel[tsId] : null;
+    for (const e of events.filter(x => x.team_season_id === tsId && x.kind === "match" && x.status !== "annule" && (!chosen || chosen.has(x.competition_id || x.team_season_id))).sort((a, b) => a.starts_at.localeCompare(b.starts_at))) {
       const a = av.find(x => x.event_id === e.id && x.player_id === pid && x.convoked);
       const sts = stints.filter(s => s.event_id === e.id && s.player_id === pid), acts = actions.filter(x => x.event_id === e.id && x.player_id === pid);
       const inSquad = (e.squad || []).includes(pid);
@@ -81,6 +84,14 @@
       rows.push({ e, min: liveMin != null ? liveMin : (useBox && bx.seconds != null ? bx.seconds : null), s, tracked: evAct.length > 0, box: useBox ? boxOf(bx) : null });
     }
     return rows;
+  }
+  async function phaseChips(tsId, rerender) {
+    const comps = window.Comp ? await window.Comp.list(tsId) : []; if (comps.length < 2) return null;
+    const set = phaseSel[tsId] || (phaseSel[tsId] = new Set());
+    const tog = id => () => { set.has(id) ? set.delete(id) : set.add(id); rerender(); };
+    return h("div", {}, h("div", { class: "chips filter" }, h("button", { class: "chip" + (!set.size ? " on" : ""), onclick: () => { set.clear(); rerender(); } }, "Toute la saison"),
+      comps.map(c => h("button", { class: "chip" + (set.has(c.id) ? " on" : ""), onclick: tog(c.id) }, c.name))),
+      h("p", { class: "sub", style: "margin:0 0 8px" }, set.size ? "Matchs comptés : " + comps.filter(c => set.has(c.id)).map(c => c.name).join(" + ") + ". Tu peux cocher plusieurs phases." : "Tous les matchs de la saison. Touche une phase pour ne voir qu'elle (plusieurs possibles)."));
   }
   const METRICS = { pts: ["Points", r => ptsOf(r), v => String(v)], min: ["Minutes", r => r.min != null ? r.min / 60 : null, v => Math.round(v) + " min"],
     fg: ["Tirs %", r => r.tracked && r.s.fga ? pct(r.s.fgm, r.s.fga) : null, v => v + " %"], tp: ["3 pts %", r => r.tracked && r.s.tpa ? pct(r.s.tpm, r.s.tpa) : null, v => v + " %"],
@@ -139,8 +150,8 @@
   }
 
   async function playerSection(p, tsId, rerender) {
-    const rows = await forPlayer(p.id, tsId);
-    if (!rows.length) return [h("h3", {}, "Matchs et statistiques"), h("section", { class: "card" }, h("p", { class: "sub" }, "Aucun match pour l'instant. Les matchs où ce joueur est convoqué ou utilisé apparaissent ici, avec ses statistiques saisies depuis l'écran terrain."))];
+    const rows = await forPlayer(p.id, tsId), chips = await phaseChips(tsId, rerender);
+    if (!rows.length) return [h("h3", {}, "Matchs et statistiques"), chips, h("section", { class: "card" }, h("p", { class: "sub" }, "Aucun match pour l'instant. Les matchs où ce joueur est convoqué ou utilisé apparaissent ici, avec ses statistiques saisies depuis l'écran terrain."))];
     const tr = rows.filter(r => r.tracked), T = tr.reduce((t, r) => { for (const k of Object.keys(t)) t[k] += r.s[k]; return t; }, zero());
     const mins = rows.filter(r => r.min != null);
     const resChip = e => e.score_us == null || e.score_them == null ? null : h("span", { class: "pill " + (e.score_us > e.score_them ? "ok" : e.score_us < e.score_them ? "bad" : "warn") }, (e.score_us > e.score_them ? "V " : e.score_us < e.score_them ? "D " : "N ") + e.score_us + "-" + e.score_them);
@@ -148,6 +159,7 @@
     const avg = (v, n) => n ? (Math.round(10 * v / n) / 10).toString().replace(".", ",") : "—";
     return [
       h("h3", {}, "Matchs et statistiques (" + rows.length + ")"),
+      chips,
       overview(rows),
       h("section", { class: "card" },
         h("div", { class: "kpis" },
@@ -166,13 +178,42 @@
 
   // bloc pour le PDF du joueur
   async function pdfBlock(p, tsId) {
-    const rows = (await forPlayer(p.id, tsId)).filter(r => r.tracked || r.min != null);
+    const rows = (await forPlayer(p.id, tsId, null, true)).filter(r => r.tracked || r.min != null);
     if (!rows.length) return null;
     const fd = iso => new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "Europe/Paris" }).format(new Date(iso));
     return h("section", { class: "psec" }, h("h4", {}, "Ses matchs"), h("table", { class: "ptable" },
       h("thead", {}, h("tr", {}, ["Match", "Min", "Pts", "Tirs", "3 pts", "LF", "Reb", "BP", "F"].map(x => h("th", {}, x)))),
       h("tbody", {}, rows.map(r => h("tr", {}, h("td", {}, fd(r.e.starts_at) + " · " + (r.e.opponent || "?")), h("td", {}, r.min != null ? mmss(r.min) : "—"), h("td", {}, r.tracked ? r.s.pts : "—"), h("td", {}, r.tracked ? ratio(r.s.fgm, r.s.fga) : "—"), h("td", {}, r.tracked ? ratio(r.s.tpm, r.s.tpa) : "—"), h("td", {}, r.tracked ? ratio(r.s.ftm, r.s.fta) : "—"), h("td", {}, r.tracked ? r.s.reb : "—"), h("td", {}, r.tracked ? r.s.tov : "—"), h("td", {}, r.tracked ? r.s.fouls : "—"))))));
   }
+
+  // ---- stats de toute l'équipe, par joueur, filtrables par phase ----
+  async function teamView(v) {
+    const tsId = v.tsId, [ts, mem, pl] = await Promise.all([DB.get("team_seasons", tsId), DB.live("memberships"), DB.live("players")]);
+    if (!ts) { U().setView({ name: "home" }); return []; }
+    const team = await DB.get("teams", ts.team_id), P = Object.fromEntries(pl.map(p => [p.id, p])), rerender = () => U().setView({ name: "teamStats", tsId });
+    const chips = await phaseChips(tsId, rerender), pre = await loadAllData();
+    const roster = mem.filter(m => m.team_season_id === tsId && P[m.player_id]);
+    const data = [];
+    for (const m of roster) { const rows = await forPlayer(m.player_id, tsId, pre); if (rows.length) data.push({ m, p: P[m.player_id], rows, s: summary(rows) }); }
+    data.sort((a, b) => (b.s.ptsTot || 0) - (a.s.ptsTot || 0));
+    const nm = p => p.first_name + (p.last_name ? " " + p.last_name : "");
+    const comps = window.Comp ? (await window.Comp.list(tsId)) : [], multi = comps.length > 1;
+    const heads = ["Joueur", "M", "Min/m", "Pts", "Pts/m", "Tirs", "3 pts", "LF", "Reb/m", "BP/m", "F/m", "Titul."];
+    const tbl = data.length ? h("div", { class: "tbl" }, h("table", { class: "stats" }, h("thead", {}, h("tr", {}, heads.map((x, i) => h("th", { class: i ? "r" : "" }, x)))),
+      h("tbody", {}, data.map(({ m, p, s }) => h("tr", { class: "click", onclick: () => U().setView({ name: "player", tsId, mId: m.id }) },
+        h("td", {}, (m.jersey_number != null ? "#" + m.jersey_number + " " : "") + nm(p)), h("td", { class: "r" }, s.gp), h("td", { class: "r" }, s.minAvg != null ? mmss(s.minAvg) : "—"), h("td", { class: "r strong" }, s.ptsTot || 0), h("td", { class: "r" }, f1(s.ptsAvg)),
+        h("td", { class: "r" }, s.fg != null ? s.fg + " %" : "—"), h("td", { class: "r" }, s.tp != null ? s.tp + " %" : "—"), h("td", { class: "r" }, s.ftp != null ? s.ftp + " %" : "—"),
+        h("td", { class: "r" }, f1(s.reb)), h("td", { class: "r" }, f1(s.tov)), h("td", { class: "r" }, f1(s.foulsAvg)), h("td", { class: "r" }, s.starts || "—")))))) : h("p", { class: "sub" }, "Aucune stat pour cette sélection.");
+    // comparaison phase par phase : points par match (et nombre de matchs) de chaque joueur
+    const perPhase = multi && data.length ? h("section", { class: "card" }, h("h3", { class: "tight" }, "Phase par phase"), h("p", { class: "sub" }, "Points par match (nombre de matchs). Toujours calculé sur toute la saison."),
+      h("div", { class: "tbl" }, h("table", { class: "stats" }, h("thead", {}, h("tr", {}, [h("th", {}, "Joueur"), ...comps.map(c => h("th", { class: "r" }, c.name))])),
+        h("tbody", {}, await (async () => { const out = []; const saved = null;
+          for (const { m, p } of data) { const all = await forPlayer(m.player_id, tsId, pre, true); out.push(h("tr", {}, h("td", {}, nm(p)), ...comps.map(c => { const r = all.filter(x => (x.e.competition_id || x.e.team_season_id) === c.id), s2 = summary(r); return h("td", { class: "r" }, r.length ? f1(s2.ptsAvg) + " (" + r.length + ")" : "—"); }))); }
+          return out; })())))) : null;
+    return [h("button", { class: "small ghost back", onclick: () => U().setView({ name: "team", id: tsId }) }, Icon("chevL", 18), team ? team.name : "Équipe"),
+      h("h2", {}, "Stats de l'équipe"), chips, h("section", { class: "card" }, tbl, h("p", { class: "sub" }, "M = matchs · Min/m = minutes par match · Pts/m = points par match · Titul. = titularisations. Touche un joueur pour sa fiche complète. Les pourcentages ne comptent que les matchs suivis en direct.")), perPhase];
+  }
+  Object.assign(window.Views, { teamStats: teamView });
 
   window.StatsUtil = { summary, f1, byPlayer, scoreOf, zero, add, pct, pctTxt, ratio, mmss, matchTable, sheetTable, boxOf, boxPts, forPlayer, playerSection, pdfBlock };
 })();

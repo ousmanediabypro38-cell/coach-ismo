@@ -28,7 +28,7 @@
     const rerender = () => U().setView({ name: "playerSeason", tsId: v.tsId, mId: v.mId });
     const [ts, entries, goals] = await Promise.all([DB.get("team_seasons", v.tsId), DB.live("player_entries"), DB.live("player_goals")]);
     const team = ts ? await DB.get("teams", ts.team_id) : null, season = ts ? await DB.get("seasons", ts.season_id) : null;
-    const rows = (await S().forPlayer(p.id, v.tsId)).filter(r => r.tracked || r.min != null || r.box);
+    const rows = (await S().forPlayer(p.id, v.tsId, null, true)).filter(r => r.tracked || r.min != null || r.box);
     const M = S().summary(rows), f1 = S().f1;
     const gl = goals.filter(g => g.player_id === p.id && g.status !== "abandonne");
     const mot = entries.filter(e => e.player_id === p.id && e.kind === "bilan" && e.title === "Bilan de saison").sort((a, b) => (b.entry_date || "").localeCompare(a.entry_date || ""))[0];

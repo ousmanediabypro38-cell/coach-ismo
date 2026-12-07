@@ -25,11 +25,11 @@
       try { await window.Live.refresh(); } catch (e) {}
       const list = await U().loadTeams();
       for (const x of list) {
-        const S = window.Standings; if (!S.pouleId(x.ts.standings_poule)) continue;
+        const S = window.Standings, u = window.Comp ? await window.Comp.currentUnit(x.ts) : x.ts; if (!S.pouleId(u.standings_poule)) continue;
         if (!force && Date.now() - (lastStd[x.ts.id] || 0) < 30 * 60e3) continue;
-        lastStd[x.ts.id] = Date.now(); await S.refresh(x.ts, x.team, false);
+        lastStd[x.ts.id] = Date.now(); await S.refresh(u, x.team, false);
       }
-      const st = []; for (const x of list) { const m = await window.Standings.stored(x.ts); st.push(m.at); }
+      const st = []; for (const x of list) { const m = await window.Standings.stored(window.Comp ? await window.Comp.currentUnit(x.ts) : x.ts); st.push(m.at); }
       sig = JSON.stringify([window.Live.state.all.map(m => [m.home, m.away, m.hs, m.as]), st]);
     } finally { busy = false; }
     // On ne redessine que si les données ont changé : sinon l'écran clignote et les dépliants se referment.
@@ -40,7 +40,7 @@
   async function view() {
     if (!timer) timer = setInterval(() => { const v = U().current(); if (v && v.name === "scores" && !document.hidden && navigator.onLine) refreshAll(false); }, 45000);
     if (Date.now() - lastRun > 20000 && !busy) setTimeout(() => refreshAll(false), 300);
-    const list = (await U().loadTeams()).filter(x => x.ts && x.team);
+    const list = await Promise.all((await U().loadTeams()).filter(x => x.ts && x.team).map(async x => ({ ...x, tsBase: x.ts, ts: window.Comp ? await window.Comp.currentUnit(x.ts) : x.ts })));
     const S = window.Standings, live = (window.Live && window.Live.state.all) || [], at = window.Live && window.Live.state.at;
     const withPoule = list.filter(x => S.pouleId(x.ts.standings_poule)), without = list.filter(x => !S.pouleId(x.ts.standings_poule));
     const head = h("div", { class: "row" }, h("h2", { style: "flex:1" }, "Scores"),
@@ -57,7 +57,7 @@
       const recentOthers = others.filter(m => m.played).slice(-8).reverse(), nextOthers = others.filter(m => !m.played).slice(0, 8);
       blocks.push(h("section", { class: "card scblock" },
         h("div", { class: "row" }, h("div", { style: "flex:1;min-width:0" }, h("h3", { class: "tight" }, x.team.name), h("div", { class: "sub" }, st.rank || "Classement : touche Actualiser")),
-          h("button", { class: "small ghost", onclick: () => U().setView({ name: "team", id: x.ts.id }) }, "Fiche équipe")),
+          h("button", { class: "small ghost", onclick: () => U().setView({ name: "team", id: (x.tsBase || x.ts).id }) }, "Fiche équipe")),
         inPoule.length ? [h("div", { class: "scg" }, "En direct dans la poule"), inPoule.map(m => row(m, mk, inPoule))] : h("p", { class: "sub" }, "Aucun match en direct dans cette poule."),
         mine.length ? [h("div", { class: "scg" }, "Mes matchs"), [...next.slice(0, 3), ...played.slice(-3).reverse()].map(m => row(m, mk, inPoule))] : (matches.length ? h("p", { class: "sub" }, "Je ne retrouve pas ton équipe dans le calendrier : vérifie « Nom de ton équipe dans le classement » sur la fiche équipe.") : null),
         (recentOthers.length || nextOthers.length) ? h("details", Object.assign({ class: "mini", ontoggle: e => { e.currentTarget.open ? openSet.add(x.ts.id) : openSet.delete(x.ts.id); } }, openSet.has(x.ts.id) ? { open: true } : {}), h("summary", {}, "Matchs des autres équipes de la poule"),
@@ -67,7 +67,7 @@
     if (!list.length) return [head, U().empty("users", "Aucune équipe", "Crée d'abord tes équipes dans l'onglet Équipes.", null)];
     return [head, sub, ...blocks,
       without.length ? h("section", { class: "card" }, h("h3", { class: "tight" }, "Équipes sans poule enregistrée"), h("p", { class: "sub" }, "Ouvre la fiche de l'équipe et colle le lien de sa page classement FFBB (celui qui contient « ?poule= »)."),
-        without.map(x => h("button", { class: "item btnitem", onclick: () => U().setView({ name: "team", id: x.ts.id }) }, h("div", { style: "flex:1" }, h("strong", {}, x.team.name)), h("span", { class: "pill" }, "Ajouter la poule")))) : null];
+        without.map(x => h("button", { class: "item btnitem", onclick: () => U().setView({ name: "team", id: (x.tsBase || x.ts).id }) }, h("div", { style: "flex:1" }, h("strong", {}, x.team.name)), h("span", { class: "pill" }, "Ajouter la poule")))) : null];
   }
   Object.assign(window.Views, { scores: view });
 })();

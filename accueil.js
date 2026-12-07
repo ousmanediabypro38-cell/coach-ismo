@@ -6,7 +6,7 @@
   async function view() {
     const [teams, events, sessions, av, confl] = await Promise.all([U().loadTeams(), DB.live("events"), DB.live("sessions"), DB.live("match_availability"), DB.conflicts()]);
     const T = Object.fromEntries(teams.map(x => [x.ts.id, x.team.name]));
-    const stM = {}; if (window.Standings) await Promise.all(teams.map(async x => { stM[x.ts.id] = await Standings.stored(x.ts); }));
+    const stM = {}; if (window.Standings) await Promise.all(teams.map(async x => { stM[x.ts.id] = await Standings.stored(window.Comp ? await Comp.currentUnit(x.ts) : x.ts); }));
     const rankOf = x => (stM[x.ts.id] && stM[x.ts.id].rank) || x.ts.standings_rank;
     const now = Date.now(), d0 = new Date(); d0.setHours(0, 0, 0, 0);
     const startToday = d0.getTime();
@@ -90,7 +90,7 @@
       ),
       ),
       window.Backup ? await Backup.card(rerender) : null,
-      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 71"),
+      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 72"),
     ];
   }
   Object.assign(window.Views, { accueil: view });

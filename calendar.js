@@ -179,6 +179,13 @@
     const dur = h("input", { type: "number", min: 15, step: 5, value: old ? C.durationMin(old) : 120 });
     const opp = h("input", { value: val(f.opponent, ""), placeholder: "Adversaire" });
     const comp = h("input", { value: val(f.competition, ""), placeholder: "ex. Départementale M3" });
+    const phase = h("select", {}, h("option", { value: "" }, "—"));
+    const fillPhase = async () => {
+      const comps = window.Comp && tsSel.value ? await window.Comp.list(tsSel.value) : [];
+      const want = (old && old.team_season_id === tsSel.value ? old.competition_id || tsSel.value : null) || (comps.length ? (window.Comp.current(comps) || {}).id : "");
+      phase.replaceChildren(...(comps.length ? [] : [h("option", { value: "" }, "—")]), ...comps.map(x => h("option", { value: x.id, selected: x.id === want }, x.name + (x.status === "en_cours" ? " · en cours" : ""))));
+    };
+    tsSel.addEventListener("change", fillPhase); fillPhase();
     const ha = h("select", {}, h("option", { value: "" }, "—"), Object.entries(HA).map(([k, l]) => h("option", { value: k, selected: f.home_away === k }, l)));
     const venue = h("input", { value: val(f.venue_name, ""), placeholder: "ex. Gymnase des Ovalistes" });
     const travel = h("input", { type: "number", min: 0, step: 5, value: val(f.travel_minutes, ""), placeholder: "minutes, aller simple" });
@@ -198,7 +205,7 @@
       const d = +dur.value || 120;
       const next = { ...(old || {}), team_season_id: tsSel.value || null, kind: kind.value, starts_at: startIso,
         ends_at: new Date(Date.parse(startIso) + d * 60000).toISOString(), opponent: opp.value.trim() || null, competition: comp.value.trim() || null,
-        home_away: ha.value || null, venue_name: venue.value.trim() || null, venue_id: vSel.value || null, travel_minutes: travel.value === "" ? null : +travel.value, status: status.value };
+        home_away: ha.value || null, venue_name: venue.value.trim() || null, venue_id: vSel.value || null, travel_minutes: travel.value === "" ? null : +travel.value, status: status.value, competition_id: phase.value || null };
       if (old) {
         const log = (old.change_log || []).slice();
         const add = (field, from, to) => { if ((from || "") !== (to || "")) log.push({ at: new Date().toISOString(), field, from: from || "", to: to || "", why: why.value.trim() || "" }); };
@@ -225,7 +232,7 @@
       h("h2", {}, old ? "Modifier la rencontre" : "Nouvelle rencontre"),
       U().field("Équipe", tsSel), U().field("Type", kind),
       h("div", { class: "two" }, U().field("Date", date), U().field("Heure", time)),
-      U().field("Durée (minutes)", dur), U().field("Adversaire", opp), U().field("Compétition", comp),
+      U().field("Durée (minutes)", dur), U().field("Adversaire", opp), U().field("Compétition (texte libre)", comp), U().field("Phase de la saison", phase),
       U().field("Domicile / extérieur", ha), venues.length ? U().field("Lieu enregistré", vSel) : null, U().field("Lieu", venue),
       h("label", { class: "check", for: "keepv" }, keep, "Garder ce lieu dans mes lieux"), U().field("Trajet depuis Grenoble (minutes, pour l'extérieur)", travel),
       U().field("Statut", status),
