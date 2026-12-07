@@ -80,14 +80,15 @@
     const tapBench = id => { if (TS.court) swap(TS.court, id); else if (court.length < 5) enter(id); else { TS.bench = TS.bench === id ? null : id; rerender(); } };
 
     // --- score, chrono ---
-    const clock = h("span", { class: "tr-clock" }, Mc.fmt(Mc.elapsed(e)));
+    const clock = h("span", { class: "tr-clock" + (L.pausedAt ? " paused" : "") }, Mc.fmt(Mc.elapsed(e)));
     const tick = setInterval(() => { if (!clock.isConnected) { clearInterval(tick); return; } clock.textContent = Mc.fmt(Mc.elapsed(e)); }, 500);
     const qn = Mc.periodName(e, L.q);
     const myName = team ? team.team.name : "Nous", oppName = e.opponent || "Adversaire";
     const opp = k => h("button", { class: "ghost small", onclick: () => record(k, null) }, "+" + k.slice(1) + " adv.");
     const top = h("section", { class: "card tr-top" },
       h("div", { class: "tr-score" }, h("div", { class: "tr-t" }, h("small", {}, myName), h("b", { class: "us" }, sc.us)), h("span", { class: "tr-dash" }, "–"), h("div", { class: "tr-t" }, h("small", {}, oppName), h("b", {}, sc.them))),
-      h("div", { class: "tr-mid" }, L.qstart ? clock : h("span", { class: "tr-clock off" }, "0:00"), h("span", { class: "sub" }, qn + (L.qstart ? " · chrono indicatif" : " · prêt"))),
+      h("div", { class: "tr-mid" }, L.qstart ? clock : h("span", { class: "tr-clock off" }, "0:00"), h("span", { class: "sub" }, qn + (L.qstart ? (L.pausedAt ? " · EN PAUSE" : " · chrono") : " · prêt")),
+        L.qstart ? h("button", { class: L.pausedAt ? "" : "ghost", onclick: async () => { const cur = await fresh(); if (cur.live.pausedAt) await Mc.resume(cur); else await Mc.pause(cur, false); rerender(); } }, Icon(L.pausedAt ? "clock" : "check", 18), L.pausedAt ? "Reprendre" : "Pause") : null),
       h("div", { class: "tr-btns" }, opp("o1"), opp("o2"), opp("o3"),
         L.qstart
           ? h("button", { class: "ghost", onclick: async () => { if (!confirm("Terminer " + qn.toLowerCase() + " ?")) return; const cur = await fresh(); await Mc.endPeriod(cur); TS.court = TS.bench = null; rerender(); } }, Icon("check", 18), "Fin de période")

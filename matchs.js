@@ -32,7 +32,20 @@
       .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name));
   }
   const stintsOf = async eid => (await DB.live("match_stints")).filter(s => s.event_id === eid);
-  const elapsed = e => e.live && e.live.qstart ? (Date.now() - e.live.qstart) / 1000 : 0;
+  // Le chrono s'arrête quand on le met en pause (bouton) ou quand l'écran s'éteint : la pause décale simplement l'heure de départ.
+  const elapsed = e => e.live && e.live.qstart ? ((e.live.pausedAt || Date.now()) - e.live.qstart) / 1000 : 0;
+  const autoPauseOn = () => { try { return localStorage.getItem("ismo_autopause") !== "0"; } catch (x) { return true; } };
+  async function pause(e, auto) { if (!e.live || !e.live.qstart || e.live.pausedAt) return; e.live.pausedAt = Date.now(); e.live.auto = !!auto; await DB.save("events", e); }
+  async function resume(e) { const L = e.live; if (!L || !L.pausedAt) return 0; const gap = (Date.now() - L.pausedAt) / 1000; L.qstart += gap * 1000; L.pausedAt = null; L.auto = false; await DB.save("events", e); return gap; }
+  let liveId = null;
+  document.addEventListener("visibilitychange", async () => {
+    if (!liveId) return;
+    try {
+      const e = await DB.get("events", liveId); if (!e || !e.live || !e.live.qstart) return;
+      if (document.hidden) { if (autoPauseOn()) await pause(e, true); }
+      else if (e.live.pausedAt && e.live.auto) { const g = await resume(e); U().toast("Chrono arrêté pendant l'extinction (" + fmt(g) + "). Il repart."); U().setView({ name: "match", id: liveId }); }
+    } catch (x) {}
+  });
 
   function totals(stints, e) {
     const by = {};
@@ -53,7 +66,7 @@
   async function startPeriod(e) {
     const q = e.live.q;
     for (const pid of e.live.court) await DB.save("match_stints", { event_id: e.id, player_id: pid, period: q, in_s: 0, out_s: null });
-    e.live.qstart = Date.now(); e.live.last = null; await DB.save("events", e);
+    e.live.qstart = Date.now(); e.live.pausedAt = null; e.live.auto = false; e.live.last = null; await DB.save("events", e);
   }
   async function substitute(e, outs, ins) {
     const t = elapsed(e), q = e.live.q, stints = await stintsOf(e.id);
@@ -84,7 +97,7 @@
       await DB.save("match_stints", s);
     }
     e.periods = e.periods || []; e.periods[q - 1] = { ...(e.periods[q - 1] || {}), game_s: game };
-    e.live.q = q + 1; e.live.qstart = null; e.live.last = null; await DB.save("events", e);
+    e.live.q = q + 1; e.live.qstart = null; e.live.pausedAt = null; e.live.auto = false; e.live.last = null; await DB.save("events", e);
   }
   async function finish(e) {
     if (e.live.qstart) await endPeriod(e);
@@ -102,6 +115,8 @@
       h("button", { class: "small ghost back", onclick: () => { releaseWake(); U().setView({ name: "event", id: e.id }); } }, Icon("chevL", 18), "Fiche de la rencontre"),
       h("h2", {}, (t ? t.team.name : "Match") + (e.opponent ? " — " + e.opponent : "")),
     ];
+    liveId = e.live && e.live.qstart ? e.id : null;
+    if (liveId && e.live.pausedAt && e.live.auto && !document.hidden) { const g = await resume(e); U().toast("Chrono arrêté pendant l'extinction (" + fmt(g) + "). Il repart."); }
     const players = await roster(e), P = Object.fromEntries(players.map(p => [p.id, p]));
     const stints = await stintsOf(e.id);
     for (const s of stints) if (!P[s.player_id]) { const p = (await DB.get("players", s.player_id)); if (p) P[s.player_id] = { ...p, jersey: null }; }
@@ -185,13 +200,14 @@
     const subBtn = h("button", { class: "bigbtn", disabled: !okSub, onclick: async () => {
       const cur = await DB.get("events", e.id); await substitute(cur, outs, ins); sel.out.clear(); sel.inn.clear(); rerender();
     } }, Icon("refresh", 20), outs.length || ins.length ? "Valider : " + outs.length + " sort · " + ins.length + " entre" : "Touche qui sort, puis qui entre");
-    const clock = h("span", { class: "chronov" }, fmt(elapsed(e)));
+    const clock = h("span", { class: "chronov" + (e.live.pausedAt ? " paused" : "") }, fmt(elapsed(e)));
+    const pauseBtn = e.live.qstart ? h("button", { class: e.live.pausedAt ? "" : "ghost", onclick: async () => { const cur = await DB.get("events", e.id); if (cur.live.pausedAt) await resume(cur); else await pause(cur, false); rerender(); } }, Icon(e.live.pausedAt ? "clock" : "check", 18), e.live.pausedAt ? "Reprendre" : "Pause") : null;
     const tick = setInterval(() => { if (!clock.isConnected) { clearInterval(tick); return; } clock.textContent = fmt(elapsed(e)); }, 500);
     const qn = periodName(e, L.q);
     return h("div", {},
       h("section", { class: "card chrono" },
-        h("div", {}, h("strong", { class: "qname" }, qn), h("div", { class: "sub" }, L.qstart ? "Chrono indicatif : il continue pendant les arrêts de jeu, les temps sont recalés à la fin de la période." : "Prêt. Lance la période au coup d'envoi.")),
-        L.qstart ? clock : null,
+        h("div", {}, h("strong", { class: "qname" }, qn), h("div", { class: "sub" }, L.qstart ? (L.pausedAt ? "Chrono en pause : touche Reprendre quand le jeu repart." : "Touche Pause pendant les arrêts de jeu (ou éteins l'écran : le chrono s'arrête tout seul). Les temps sont recalés à la fin de la période.") : "Prêt. Lance la période au coup d'envoi.")),
+        L.qstart ? clock : null, pauseBtn,
         window.TerrainUtil ? h("button", { class: "ghost small", onclick: () => { setMode("terrain"); rerender(); } }, Icon("ball", 16), "Vue terrain") : null,
         L.qstart
           ? h("button", { class: "ghost", onclick: async () => { if (!confirm("Terminer " + qn.toLowerCase() + " ?")) return; const cur = await DB.get("events", e.id); await endPeriod(cur); sel.out.clear(); sel.inn.clear(); rerender(); } }, Icon("check", 18), "Fin de la période")
@@ -365,6 +381,6 @@
   }
 
   window.MatchUtil = { resultChip, eventCard };
-  window.MatchCore = { substitute, startPeriod, endPeriod, finish, undoLast, totals, elapsed, periodName, fmt, pname, stintsOf, releaseWake, setMode, wakeOn: () => { try { if (!wake && navigator.wakeLock) navigator.wakeLock.request("screen").then(w => { wake = w; }).catch(() => {}); } catch (x) {} } };
+  window.MatchCore = { pause, resume, autoPauseOn, substitute, startPeriod, endPeriod, finish, undoLast, totals, elapsed, periodName, fmt, pname, stintsOf, releaseWake, setMode, wakeOn: () => { try { if (!wake && navigator.wakeLock) navigator.wakeLock.request("screen").then(w => { wake = w; }).catch(() => {}); } catch (x) {} } };
   Object.assign(window.Views, { match: matchView, playtime: playtimeView });
 })();
