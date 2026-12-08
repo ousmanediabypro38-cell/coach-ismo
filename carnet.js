@@ -240,6 +240,16 @@
       out.length ? h("p", { class: "sub", style: "margin:12px 0 0" }, out.map(a => nm(a) + " (" + ATT[a.status].toLowerCase() + ")").join(", ")) : null);
   }
 
+  // Équipes propres à un exercice : tm = { n: 2..4, map: { playerId: "1".."4" } } (null = mêmes équipes que la séance)
+  const teamLines = (tm, P) => {
+    if (!tm || !tm.map) return [];
+    const nm = id => [P[id].first_name, P[id].last_name].filter(Boolean).join(" ") || "Joueur";
+    const out = [];
+    for (let i = 1; i <= (tm.n || 2); i++) { const names = Object.keys(tm.map).filter(id => tm.map[id] === String(i) && P[id]).map(nm).sort((a, b) => a.localeCompare(b)); if (names.length) out.push([i, names]); }
+    return out;
+  };
+  window.SessionTeams = { lines: teamLines };
+
   // ---------- fiche d'une séance ----------
   async function sessionView(v) {
     const c = await context();
@@ -254,6 +264,7 @@
     const planned = s.duration_min || 90, used = total(blocks);
     const rerender = () => U().setView({ name: "session", id: s.id });
     let cursor = Date.parse(s.starts_at), known = true; // l'heure d'un bloc n'est affichée que si toutes les durées avant lui sont notées
+    const PM = Object.fromEntries((await DB.live("players")).map(p => [p.id, p]));
     const rows = blocks.map((b, i) => {
       const at = known ? new Date(cursor).toISOString() : null;
       if (hasDur(b)) cursor += +b.duration_min * 60000; else known = false;
@@ -265,7 +276,8 @@
         h("div", { class: "body" },
           h("div", { class: "btitle" }, b.kind ? h("span", { class: "kind k-" + b.kind }, KINDS[b.kind]) : null, h("strong", {}, b.title)),
           part("Mise en place", b.setup), part("Déroulement", b.description), part("Axes techniques", b.coaching_points),
-          part("Variantes", b.variants), b.systems ? h("p", { class: "sys" }, h("b", {}, "Systèmes : "), b.systems) : null, part("Matériel", b.material)),
+          part("Variantes", b.variants), b.systems ? h("p", { class: "sys" }, h("b", {}, "Systèmes : "), b.systems) : null, part("Matériel", b.material),
+          teamLines(b.teams, PM).length ? h("p", { class: "tmline" }, h("b", {}, "Équipes de l'exo : "), teamLines(b.teams, PM).map(([i, ns]) => i + " : " + ns.join(", ")).join("  ·  ")) : null),
         h("div", { class: "dur" + (hasDur(b) ? "" : " none") }, hasDur(b) ? b.duration_min + " min" : "durée ?"),
         h("div", { class: "acts" },
           i > 0 ? h("button", { class: "ghost icononly", "aria-label": "Monter", onclick: () => swap(i - 1) }, Icon("up", 16)) : null,
@@ -357,9 +369,52 @@
       rest.className = "restbar" + (left < 0 ? " over" : "");
       rest.replaceChildren(h("b", {}, left >= 0 ? "Il reste " + left + " min" : "Dépasse de " + (-left) + " min"), h("span", {}, " sur " + planned + " min (" + (planned - left) + " min notées" + (+dur.value > 0 ? ", dont ce bloc " + (+dur.value) + " min" : "") + ")"));
     };
-    const draftNow = () => { const d = f.read(); if (!d.title && !d.setup && !d.description && !d.coaching_points && !d.variants && !d.systems && !d.material && !dur.value) return; putDraft({ sid: s.id, bid, kind0: state.newKind, d, dur: dur.value, at: Date.now() }); };
+    let tm = b && b.teams ? JSON.parse(JSON.stringify(b.teams)) : null;
+    const draftNow = () => { const d = f.read(); if (!d.title && !d.setup && !d.description && !d.coaching_points && !d.variants && !d.systems && !d.material && !dur.value && !tm) return; putDraft({ sid: s.id, bid, kind0: state.newKind, d, dur: dur.value, teams: tm, at: Date.now() }); };
     const dr = state.draft && state.draft.sid === s.id && state.draft.bid === bid ? state.draft : null;
-    if (dr) { f.fill(dr.d); dur.value = dr.dur || ""; }
+    if (dr) { f.fill(dr.d); dur.value = dr.dur || ""; if (dr.teams !== undefined) tm = dr.teams; }
+    // --- équipes de cet exercice ---
+    const prevTeams = (() => { const before = b ? blocks.filter(x => x.position < b.position) : blocks; return before.filter(x => x.teams && x.teams.map).sort((x, y) => x.position - y.position).pop() || null; })();
+    const teamBox = h("div", { class: "tmbox" });
+    let pres = null;
+    const drawTeams = () => {
+      const setTm = v => { tm = v; drawTeams(); draftNow(); };
+      const mode = h("div", { class: "seg tmmode", role: "group", "aria-label": "Équipes de cet exercice" },
+        h("button", { type: "button", class: "segb" + (!tm ? " on" : ""), onclick: () => setTm(null) }, "Comme la séance"),
+        h("button", { type: "button", class: "segb" + (tm ? " on" : ""), onclick: () => setTm(tm || { n: 2, map: {} }) }, "Équipes différentes pour cet exo"));
+      const kids = [h("label", {}, "Équipes de cet exercice"), mode];
+      if (tm) {
+        const n = tm.n || 2;
+        if (pres === null) kids.push(h("p", { class: "sub" }, "Chargement des présents…"));
+        else if (!pres.length) kids.push(h("p", { class: "sub" }, "Fais d'abord l'appel : seuls les présents (invités compris) peuvent être répartis."));
+        else {
+          const setN = k => { tm.n = k; for (const id of Object.keys(tm.map)) if (+tm.map[id] > k) delete tm.map[id]; drawTeams(); draftNow(); };
+          const assign = (id, g) => { if (tm.map[id] === g) delete tm.map[id]; else tm.map[id] = g; drawTeams(); draftNow(); };
+          const shuffle = () => { const ids = pres.map(r => r.p.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } tm.map = {}; ids.forEach((id, i) => { tm.map[id] = String(i % n + 1); }); drawTeams(); draftNow(); };
+          const fromPrev = () => { if (!prevTeams) return; const ok = new Set(pres.map(r => r.p.id)); tm = { n: prevTeams.teams.n || 2, map: Object.fromEntries(Object.entries(prevTeams.teams.map).filter(([id]) => ok.has(id))) }; drawTeams(); draftNow(); };
+          const fromSession = () => { const m = {}; let mx = 2; pres.forEach(r => { if (r.grp) { m[r.p.id] = r.grp; mx = Math.max(mx, +r.grp || 0); } }); tm = { n: Math.min(4, mx), map: m }; drawTeams(); draftNow(); };
+          const counts = []; for (let i = 1; i <= n; i++) counts.push("équipe " + i + " : " + pres.filter(r => tm.map[r.p.id] === String(i)).length);
+          const none = pres.filter(r => !tm.map[r.p.id]).length;
+          kids.push(
+            h("div", { class: "seg tmn", role: "group", "aria-label": "Nombre d'équipes" }, [2, 3, 4].map(k => h("button", { type: "button", class: "segb" + (n === k ? " on" : ""), onclick: () => setN(k) }, k + " équipes"))),
+            h("div", { class: "btns wrap tmquick" },
+              h("button", { type: "button", class: "small ghost", onclick: shuffle }, Icon("refresh", 16), "Mélanger"),
+              h("button", { type: "button", class: "small ghost", disabled: !prevTeams, onclick: fromPrev }, Icon("copy", 16), "Copier l'exo précédent"),
+              h("button", { type: "button", class: "small ghost", disabled: !pres.some(r => r.grp), onclick: fromSession }, Icon("copy", 16), "Copier la séance")),
+            h("div", { class: "sub" }, counts.join(" · ") + (none ? " · sans équipe : " + none : "")),
+            h("div", { class: "att" }, pres.map(({ p, m, guest }) => h("div", { class: "att-row teamrow" },
+              h("div", { class: "att-name" }, h("span", { class: "num" }, m && m.jersey_number != null ? String(m.jersey_number) : guest ? "+" : "–"), h("span", {}, nameOf(p), guest ? h("small", { class: "sub", style: "margin-left:6px" }, "invité") : null)),
+              h("div", { class: "seg grp", role: "group", "aria-label": "Équipe de " + nameOf(p) }, Array.from({ length: n }, (_, i) => String(i + 1)).map(g =>
+                h("button", { type: "button", class: "segb" + (tm.map[p.id] === g ? " on" : ""), "aria-label": "Équipe " + g, onclick: () => assign(p.id, g) }, g)))))));
+        }
+      }
+      teamBox.replaceChildren(...kids);
+    };
+    if (s.team_season_id) attData(s, () => {}).then(d => {
+      pres = d.all.filter(r => d.status(r.p) === "present").map(r => ({ p: r.p, m: r.m, guest: r.guest, grp: d.mine[r.p.id].group_label })).sort((a, c) => nameOf(a.p).localeCompare(nameOf(c.p)));
+      drawTeams();
+    }); else pres = [];
+    drawTeams();
     upd();
     const pick = h("select", {}, h("option", { value: "" }, "— choisir un exercice enregistré —"));
     DB.live("exercises").then(list => list.sort((a, c) => a.title.localeCompare(c.title)).forEach(x => pick.append(h("option", { value: x.id }, (x.kind ? KINDS[x.kind] + " · " : "") + x.title))));
@@ -369,14 +424,14 @@
       const d = f.read();
       if (!d.title) return;
       if (save.checked) { const ex = await DB.save("exercises", { ...d }); exId = ex.id; }
-      const data = { ...d, duration_min: dur.value ? Math.max(1, +dur.value) : null, exercise_id: exId };
+      const data = { ...d, duration_min: dur.value ? Math.max(1, +dur.value) : null, exercise_id: exId, teams: tm && Object.keys(tm.map).length ? { n: tm.n || 2, map: tm.map } : null };
       if (b) await DB.save("session_blocks", { ...b, ...data });
       else await DB.save("session_blocks", { ...data, session_id: s.id, position: blocks.reduce((m, x) => Math.max(m, x.position), -1) + 1 });
       putDraft(null); state.editBlock = null; state.newKind = null; state.scrollDeroule = true; rerender();
     } },
       rest,
       b ? null : U().field("Partir d'un exercice de la bibliothèque", pick),
-      f.nodes[0], f.nodes[1], U().field("Durée (minutes)", dur), f.nodes.slice(2),
+      f.nodes[0], f.nodes[1], U().field("Durée (minutes)", dur), f.nodes.slice(2), teamBox,
       b ? null : h("label", { class: "check", for: "tolib" }, save, "Enregistrer aussi dans la bibliothèque d'exercices"),
       h("button", { type: "submit" }, "Enregistrer le bloc"),
       h("button", { type: "button", class: "ghost", onclick: () => { putDraft(null); state.editBlock = null; state.newKind = null; rerender(); } }, "Annuler"));

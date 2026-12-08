@@ -582,3 +582,18 @@ body.fs #fsbtn { background:var(--green); color:var(--green-ink); border-color:v
 .cst b { white-space:nowrap; } .cst span { margin-top:0; }
 .cst .cbar { width:100%; }
 .chronov.paused, .tr-clock.paused { color:var(--amber); }
+
+/* v74 : équipes par exercice */
+.tmbox { margin:14px 0 6px; padding:12px; border:1px solid var(--line, #26362c); border-radius:12px; }
+.tmbox .tmmode { flex-wrap:wrap; margin:6px 0 10px; }
+.tmbox .tmn { margin:4px 0 8px; }
+.tmbox .tmquick { margin:6px 0; }
+.tmline { color:#3ccf8b; margin:6px 0 0; }
+.paper .ptms { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 4px; }
+.paper .ptm { border:2px solid #157a4e; border-radius:8px; min-width:120px; flex:1 1 120px; overflow:hidden; break-inside:avoid; }
+.paper .ptmh { display:flex; justify-content:space-between; color:#fff; font-weight:700; padding:3px 8px; font-size:.9rem; }
+.paper .ptmn { padding:4px 8px; font-size:.92rem; line-height:1.4; }
+.paper .ptmsame { margin:4px 0 0; font-style:italic; }
+.rs ul { margin:6px 0 12px 20px; padding:0; }
+.rs .rs-opt { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; text-align:left; margin:6px 0; padding:10px 12px; background:transparent; border:2px solid var(--line, #26362c); border-radius:12px; color:inherit; font-weight:400; }
+.rs .rs-opt span { font-size:.9rem; opacity:.8; } .rs .rs-opt.on { border-color:#3ccf8b; background:rgba(60,207,139,.1); }

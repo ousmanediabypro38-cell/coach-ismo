@@ -104,6 +104,43 @@
     e.live = null; if (e.status !== "annule") e.status = "joue"; await DB.save("events", e);
   }
 
+  // ---------- recommencer la feuille (essai, démonstration, saisie fausse) ----------
+  async function restartSheet(e0, after) {
+    const eid = e0.id;
+    const [stints, actsAll, boxAll] = await Promise.all([stintsOf(eid), DB.live("match_actions"), DB.live("match_boxscores").catch(() => [])]);
+    const acts = actsAll.filter(a => a.event_id === eid), boxes = boxAll.filter(b => b.event_id === eid);
+    const subs = stints.filter(x => !(x.period === 1 && x.in_s === 0)).length;
+    const played = !e0.live && e0.status === "joue";
+    let keep = true;
+    const lines = [];
+    if (e0.score_us != null || e0.score_them != null) lines.push("score " + (e0.score_us ?? 0) + " – " + (e0.score_them ?? 0));
+    if (acts.length) lines.push(acts.length + " action" + (acts.length > 1 ? "s" : "") + " (tirs, fautes, rebonds…)");
+    if (stints.length) lines.push(stints.length + " passage" + (stints.length > 1 ? "s" : "") + " sur le terrain" + (subs ? " dont " + subs + " après le coup d'envoi" : ""));
+    if (boxes.length) lines.push("la feuille de stats saisie après match");
+    if (e0.live && e0.live.qstart) lines.push("le chrono de la période en cours");
+    const opt = (val, title, txt) => { const b = h("button", { type: "button", class: "rs-opt" + (keep === val ? " on" : ""), onclick: () => { keep = val; for (const x of box.querySelectorAll(".rs-opt")) x.classList.toggle("on", x === b); } }, h("b", {}, title), h("span", {}, txt)); return b; };
+    const box = h("div", { class: "rs" },
+      h("p", {}, "Tu vas effacer, pour ce match uniquement :"),
+      h("ul", {}, lines.length ? lines.map(l => h("li", {}, l)) : h("li", {}, "rien de saisi pour l'instant")),
+      opt(true, "Garder la composition", "Convoqués et 5 de départ conservés. Score, tirs, fautes, remplacements et chrono repartent de zéro."),
+      opt(false, "Tout remettre à zéro", "Efface aussi la composition : tu refais la feuille depuis le début."),
+      h("p", { class: "sub" }, "L'effacement est définitif. Les stats de ce match disparaissent aussi des fiches joueurs et du suivi." + (played ? " Ce match est déjà noté comme joué." : "")));
+    window.Modal.open({ title: "Recommencer la feuille de match", body: box, actions: [{ label: "Annuler", close: true }, { label: "Recommencer la feuille", primary: true, close: true, onclick: async () => {
+      if (played && !confirm("Ce match est déjà joué. Effacer vraiment toute sa saisie ? Impossible de revenir en arrière.")) return false;
+      for (const x of stints) await DB.remove("match_stints", x);
+      for (const x of acts) await DB.remove("match_actions", x);
+      for (const x of boxes) await DB.remove("match_boxscores", x);
+      const cur = await DB.get("events", eid);
+      const first = stints.filter(x => x.period === 1 && x.in_s === 0).map(x => x.player_id);
+      const starters = first.length ? [...new Set(first)] : (cur.live && cur.live.court) || [];
+      cur.periods = null; cur.score_us = null; cur.score_them = null; cur.status = cur.status === "joue" ? "prevu" : cur.status;
+      if (keep && cur.squad) cur.live = { q: 1, qstart: null, court: starters.slice(0, 5), last: null };
+      else { cur.squad = null; cur.live = null; cur.match_notes = null; delete setup[eid]; }
+      await DB.save("events", cur); sel.out.clear(); sel.inn.clear(); releaseWake();
+      U().toast(keep && cur.squad ? "Feuille remise à zéro : composition gardée." : "Feuille effacée."); if (after) after(); else U().setView({ name: "match", id: eid });
+    } }] });
+  }
+
   // ---------- écran principal ----------
   async function matchView(v) {
     const e = await DB.get("events", v.id);
@@ -221,7 +258,8 @@
         h("button", { class: "ghost", onclick: async () => {
           if (!confirm("Terminer le match ? Tu pourras corriger les temps ensuite.")) return;
           const cur = await DB.get("events", e.id); await finish(cur); releaseWake(); rerender();
-        } }, "Terminer le match")));
+        } }, "Terminer le match"),
+        h("button", { class: "ghost danger", onclick: () => restartSheet(e) }, Icon("refresh", 16), "Recommencer la feuille")));
   }
 
   // ---- après le match ----
@@ -313,13 +351,7 @@
         h("h3", {}, "Ajouter un passage"),
         h("div", { class: "stintrow add" }, aP, aQ, aI, h("span", { class: "sub" }, "→"), aO, h("button", { type: "button", class: "small", onclick: add }, Icon("plus", 16), "Ajouter"))),
       h("div", { class: "btns wrap" },
-        h("button", { class: "small ghost danger", onclick: async () => {
-          if (!confirm("Effacer toute la feuille de match (passages, score, bilan) ?")) return;
-          for (const s of stints) await DB.remove("match_stints", s);
-          const cur = await DB.get("events", e.id);
-          Object.assign(cur, { squad: null, live: null, periods: null, score_us: null, score_them: null, match_notes: null, status: cur.status === "joue" ? "prevu" : cur.status });
-          await DB.save("events", cur); delete setup[e.id]; rerender();
-        } }, "Recommencer la feuille de match")),
+        h("button", { class: "small ghost danger", onclick: () => restartSheet(e) }, "Recommencer la feuille de match")),
     ];
   }
 
@@ -381,6 +413,6 @@
   }
 
   window.MatchUtil = { resultChip, eventCard };
-  window.MatchCore = { pause, resume, autoPauseOn, substitute, startPeriod, endPeriod, finish, undoLast, totals, elapsed, periodName, fmt, pname, stintsOf, releaseWake, setMode, wakeOn: () => { try { if (!wake && navigator.wakeLock) navigator.wakeLock.request("screen").then(w => { wake = w; }).catch(() => {}); } catch (x) {} } };
+  window.MatchCore = { restartSheet, pause, resume, autoPauseOn, substitute, startPeriod, endPeriod, finish, undoLast, totals, elapsed, periodName, fmt, pname, stintsOf, releaseWake, setMode, wakeOn: () => { try { if (!wake && navigator.wakeLock) navigator.wakeLock.request("screen").then(w => { wake = w; }).catch(() => {}); } catch (x) {} } };
   Object.assign(window.Views, { match: matchView, playtime: playtimeView });
 })();

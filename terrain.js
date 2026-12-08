@@ -125,6 +125,7 @@
       last ? h("button", { class: "ghost small", onclick: undoAction }, "Annuler : " + (last.player_id && P[last.player_id] ? nm(last.player_id) + " " : "") + LAB[last.kind]) : null,
       L.last ? h("button", { class: "ghost small", onclick: async () => { const cur = await fresh(); await Mc.undoLast(cur); TS.court = TS.bench = null; rerender(); } }, "Annuler le dernier changement") : null,
       h("button", { class: "ghost small", onclick: () => { Mc.setMode("liste"); rerender(); } }, "Vue liste"),
+      h("button", { class: "ghost small danger", onclick: () => Mc.restartSheet(e, () => { TS.court = TS.bench = null; rerender(); }) }, "Recommencer la feuille"),
       h("button", { class: "ghost small", onclick: async () => { if (!confirm("Terminer le match ? Tu pourras corriger les temps ensuite.")) return; const cur = await fresh(); await Mc.finish(cur); Mc.releaseWake(); rerender(); } }, "Terminer le match"));
 
     return h("div", { class: "tr-wrap" }, top, h("div", { class: "tr-main" }, courtBox, benchPanel), act, foot);
