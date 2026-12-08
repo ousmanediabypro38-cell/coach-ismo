@@ -13,6 +13,7 @@
     const hello = (new Date().getHours() < 18 ? "Bonjour" : "Bonsoir") + " coach Ismo";
     const dateTxt = K().cap(new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" }).format(new Date()));
     const rerender = () => U().setView({ name: "accueil" });
+    let newM = null; try { newM = window.NewMatches ? await window.NewMatches.summary() : null; } catch (e) {}
     let todoN = 0; try { todoN = window.TodoUtil ? (await window.TodoUtil.list()).rows.filter(r => r.noScore || r.noStats || r.noMis).length : 0; } catch (e) {}
 
     const ev = events.filter(e => e.starts_at && e.status !== "annule").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
@@ -59,6 +60,7 @@
 
     return [
       h("div", { class: "greet" }, h("h1", {}, hello), h("p", { class: "sub" }, dateTxt)),
+      newM ? h("button", { class: "card okbox btnitem", onclick: () => U().setView({ name: "ffbbNew" }) }, h("strong", {}, "Nouveaux matchs sur la FFBB (" + newM.n + ")"), h("span", { class: "sub" }, newM.parts.join(" · "))) : null,
       confl.length ? h("button", { class: "card warnbox btnitem", onclick: () => U().setView({ name: "conflicts" }) }, h("strong", {}, confl.length + " modification" + (confl.length > 1 ? "s" : "") + " en double à trancher"), h("span", { class: "sub" }, "Ouvrir les conflits")) : null,
       h("div", { class: "acc2" }, h("div", { class: "accL" },
       window.Live ? Live.card(teams.some(x => x.ts.standings_poule)) : null,
@@ -90,7 +92,7 @@
       ),
       ),
       window.Backup ? await Backup.card(rerender) : null,
-      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 74"),
+      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 75"),
     ];
   }
   Object.assign(window.Views, { accueil: view });

@@ -223,6 +223,7 @@
       h("div", { class: "btns wrap" },
         h("button", { class: "small", onclick: async () => { const cur = await save(false); if (!cur) return; const ok = await refresh(cur, team, true); rerender(); } }, Icon("refresh", 18), "Mettre à jour maintenant"),
         h("button", { class: "small ghost", onclick: async () => { if (await save(true)) rerender(); } }, "Enregistrer"),
+        window.NewMatches ? h("button", { class: "small", onclick: async () => { const cur = await save(false); if (cur) window.NewMatches.search(cur, team, rerender); } }, Icon("calendar", 16), "Chercher les nouveaux matchs") : null,
         h("button", { class: "small", onclick: async () => { const cur = await save(false); if (cur) window.FfbbImport.open(cur, team, rerender); } }, Icon("copy", 16), "Importer depuis la FFBB"),
         h("button", { class: "small ghost", onclick: () => window.FfbbTest && window.FfbbTest.run(pouleId(poule.value) || ts.standings_poule) }, "Tester la connexion FFBB"),
         h("button", { class: "small ghost", onclick: async () => { const r = await window.Live.test(); U().toast(r); } }, "Tester les scores en direct"),
@@ -304,5 +305,5 @@
     if (DB.__stdHook) return; DB.__stdHook = true; const orig = DB.save;
     DB.save = async function (name, row) { const r = await orig.apply(this, arguments); if (name === "events") setTimeout(() => applyScore(r), 0); return r; };
   })();
-  window.Standings = { applyScore, mute: d => { muted += d; }, refreshAll, summary, card, refresh, parse, parseMatches, matchOf, findMatches, pending, pouleId, auto, stored, norm, meOf };
+  window.Standings = { firstWord, applyScore, mute: d => { muted += d; }, refreshAll, summary, card, refresh, parse, parseMatches, matchOf, findMatches, pending, pouleId, auto, stored, norm, meOf };
 })();

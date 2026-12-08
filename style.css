@@ -597,3 +597,10 @@ body.fs #fsbtn { background:var(--green); color:var(--green-ink); border-color:v
 .rs ul { margin:6px 0 12px 20px; padding:0; }
 .rs .rs-opt { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; text-align:left; margin:6px 0; padding:10px 12px; background:transparent; border:2px solid var(--line, #26362c); border-radius:12px; color:inherit; font-weight:400; }
 .rs .rs-opt span { font-size:.9rem; opacity:.8; } .rs .rs-opt.on { border-color:#3ccf8b; background:rgba(60,207,139,.1); }
+
+/* v75 : nouveaux matchs FFBB, phase dans « Matchs à compléter » */
+.okbox { border-color:#23b574 !important; background:rgba(35,181,116,.12) !important; display:flex; flex-direction:column; align-items:flex-start; gap:2px; text-align:left; }
+.nmrow { display:grid; grid-template-columns:24px 190px minmax(0,1fr) auto auto; gap:10px; align-items:center; padding:9px 0; border-top:1px solid var(--line); }
+.nmrow input { width:20px; height:20px; }
+@media (max-width:720px) { .nmrow { grid-template-columns:24px 1fr; } .nmrow > span, .nmrow > b { grid-column:2; } }
+.phsel { max-width:210px; padding:6px 10px; }
