@@ -4,7 +4,7 @@
   const h = (...a) => U().h(...a);
   const NS = "http://www.w3.org/2000/svg";
   const ST = { present: "Présent", peut_etre: "Peut-être", absent: "Absent" };
-  const GREEN = "#1b6f3c", BLUE = "#1b87d6", TAN = "#ecd2a3";
+  const GREEN = "#1b6f3c", LG = "#4fd08a", BG = "#0a0a0a", BLUE = "#1b87d6", TAN = "#ecd2a3";
   const sv = (tag, attrs, ...kids) => {
     const e = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) e.setAttribute(k, v);
@@ -56,24 +56,28 @@
 
   // ---------- visuel (1000 × 1414) ----------
   function visual(c, names, boxesNames) {
-    const W = 1000, H = 1414, F = "Barlow Condensed, Barlow, system-ui, sans-serif", F2 = "Barlow, system-ui, sans-serif";
-    const t = (x, y, s, size, o) => sv("text", { x, y, "text-anchor": "middle", "font-size": size, "font-weight": (o && o.w) || 700, fill: (o && o.fill) || "#111", "font-family": (o && o.f) || F }, s);
+    const W = 1000, OFF = c.tribute ? 200 : 0, H = 1414 + OFF, F = "Barlow Condensed, Barlow, system-ui, sans-serif", F2 = "Barlow, system-ui, sans-serif";
+    const t = (x, y, s, size, o) => sv("text", { x, y, "text-anchor": "middle", "font-size": size, "font-weight": (o && o.w) || 700, fill: (o && o.fill) || "#fff", "font-family": (o && o.f) || F }, s);
     const line = { stroke: "#fff", "stroke-width": 3, fill: "none" };
     const svg = sv("svg", { viewBox: "0 0 " + W + " " + H, class: "convsvg", role: "img", "aria-label": "Convocation" });
-    const add = (...n) => svg.append(...n.flat(Infinity).filter(x => x != null && x !== false));
-    add(sv("rect", { width: W, height: H, fill: "#fff" }),
-      t(500, 75, c.title.toUpperCase(), 46), t(500, 124, c.dateLine, 36, { fill: GREEN }),
-      c.myLogo ? sv("image", { href: c.myLogo, x: 166, y: 156, width: 170, height: 170, preserveAspectRatio: "xMidYMid meet" })
+    const grp = sv("g", { transform: "translate(0," + OFF + ")" });
+    const add = (...n) => grp.append(...n.flat(Infinity).filter(x => x != null && x !== false));
+    const frame = (cx, cy) => sv("rect", { x: cx - 88, y: cy - 88, width: 176, height: 176, rx: 22, fill: "#fff" });   // logo encadré en blanc
+    svg.append(sv("rect", { width: W, height: H, fill: BG }),
+      c.bgnum ? sv("text", { x: 500, y: 950 + OFF * 0.6, "text-anchor": "middle", "font-size": 1060, "font-weight": 700, "letter-spacing": -10, fill: "#181818", stroke: "#303030", "stroke-width": 3, "font-family": F }, c.bgnum) : null, grp);
+    add(
+      t(500, 75, c.title.toUpperCase(), 46), t(500, 124, c.dateLine, 36, { fill: LG }),
+      c.myLogo ? [frame(251, 241), sv("image", { href: c.myLogo, x: 176, y: 166, width: 150, height: 150, preserveAspectRatio: "xMidYMid meet" })]
         : [sv("circle", { cx: 251, cy: 241, r: 75, fill: GREEN }), t(251, 258, (c.club_short || "").toUpperCase(), 46, { fill: "#fff" })],
       t(251, 349, c.club_label1, 24), c.club_label2 ? t(251, 378, c.club_label2, 24) : null,
       t(500, 296, "VS", 70),
-      c.oppLogo ? sv("image", { href: c.oppLogo, x: 664, y: 170, width: 170, height: 170, preserveAspectRatio: "xMidYMid meet" })
-        : [sv("circle", { cx: 749, cy: 255, r: 78, fill: "none", stroke: "#666", "stroke-width": 4, "stroke-dasharray": "10 9" }), t(749, 267, c.oppInitials, 38, { fill: "#666" })],
+      c.oppLogo ? [frame(749, 255), sv("image", { href: c.oppLogo, x: 674, y: 180, width: 150, height: 150, preserveAspectRatio: "xMidYMid meet" })]
+        : [sv("circle", { cx: 749, cy: 255, r: 78, fill: "none", stroke: "#999", "stroke-width": 4, "stroke-dasharray": "10 9" }), t(749, 267, c.oppInitials, 38, { fill: "#999" })],
       t(749, 366, c.oppName.toUpperCase(), 26),
       t(500, c.address ? 430 : 443, c.venueLine, c.address ? 38 : 40),
-      c.address ? sv("text", { x: 500, y: 461, "text-anchor": "middle", "font-size": c.address.length > 62 ? 20 : 24, "font-weight": 500, fill: "#444", "font-family": F2, textLength: c.address.length * (c.address.length > 62 ? 9 : 11) > 880 ? 880 : null, lengthAdjust: "spacingAndGlyphs" }, c.address) : null,
-      c.meetLine ? t(500, c.address ? 499 : 486, c.meetLine, c.address ? 30 : 32, { fill: GREEN }) : null,
-      sv("rect", { x: 48, y: 517, width: 904, height: 643, fill: TAN, stroke: "#111", "stroke-width": 3 }),
+      c.address ? sv("text", { x: 500, y: 461, "text-anchor": "middle", "font-size": c.address.length > 62 ? 20 : 24, "font-weight": 500, fill: "#cfcfcf", "font-family": F2, textLength: c.address.length * (c.address.length > 62 ? 9 : 11) > 880 ? 880 : null, lengthAdjust: "spacingAndGlyphs" }, c.address) : null,
+      c.meetLine ? t(500, c.address ? 499 : 486, c.meetLine, c.address ? 30 : 32, { fill: LG }) : null,
+      sv("rect", { x: 48, y: 517, width: 904, height: 643, fill: TAN, stroke: "#fff", "stroke-width": 3 }),
       sv("rect", { x: 360, y: 518, width: 280, height: 330, fill: BLUE, stroke: "#fff", "stroke-width": 3 }),
       sv("path", { d: "M120 518 V675 A385 385 0 0 0 880 675 V518", ...line }),
       sv("path", { d: "M410 848 A90 90 0 0 1 590 848", ...line }),
@@ -87,12 +91,21 @@
       const y0 = y + hh / 2 - (n - 1) * lh / 2 + size * 0.34;
       (L.length ? L : ["—"]).forEach((s, k) => add(t(x + w / 2, y0 + k * lh, s, size, { w: 600, fill: L.length ? "#111" : "#bbb" })));
     });
-    add(t(500, 1207, "Responsables Goûter", 38), t(500, 1253, c.snack || "", 28, { w: 500, f: F2 }));
+    add(t(500, 1207, "Responsables Goûter", 38), t(500, 1253, c.snack || "", 28, { w: 500, f: F2, fill: "#e8e8e8" }));
     // lignes du bas empilées : tee-shirt, table de marque (match à domicile), covoiturage
-    let yy = 1314; const bottom = (s, size, fill) => { add(sv("text", { x: 500, y: yy, "text-anchor": "middle", "font-size": size, "font-weight": 700, fill: fill || "#111", "font-family": F, textLength: s.length * (size * 0.43) > 900 ? 900 : null, lengthAdjust: "spacingAndGlyphs" }, s)); yy += size >= 34 ? 44 : 42; };
+    let yy = 1314; const bottom = (s, size, fill) => { add(sv("text", { x: 500, y: yy, "text-anchor": "middle", "font-size": size, "font-weight": 700, fill: fill || "#fff", "font-family": F, textLength: s.length * (size * 0.43) > 900 ? 900 : null, lengthAdjust: "spacingAndGlyphs" }, s)); yy += size >= 34 ? 44 : 42; };
     if (c.tshirt) bottom("Prévoir Tee-Shirt " + c.tshirt.toUpperCase() + " !", 34);
-    if (c.tableLine) bottom(c.tableLine, c.tshirt && c.carpool ? 28 : 32, GREEN);
-    if (c.carpool) bottom(c.carpool, c.tshirt && c.tableLine ? 28 : 32, GREEN);
+    if (c.tableLine) bottom(c.tableLine, c.tshirt && c.carpool ? 28 : 32, LG);
+    if (c.carpool) bottom(c.carpool, c.tshirt && c.tableLine ? 28 : 32, LG);
+    if (c.tribute) {
+      const nm = c.tribute.toUpperCase(), wN = nm.length * 38, tot = c.bgnum ? wN + 18 + 78 : wN, x0 = 500 - tot / 2;
+      svg.append(sv("g", {}, sv("rect", { width: W, height: 186, fill: BG }), sv("line", { x1: 0, y1: 188, x2: W, y2: 188, stroke: "#444", "stroke-width": 2 }),
+        sv("text", { x: 500, y: 44, "text-anchor": "middle", "font-size": 26, "font-weight": 600, "letter-spacing": 4, fill: "#bdbdbd", "font-family": F }, "EN HOMMAGE À"),
+        sv("text", { x: x0, y: 122, "text-anchor": "start", "font-size": 88, "font-weight": 700, fill: "#fff", "font-family": F }, nm),
+        c.bgnum ? [sv("rect", { x: x0 + wN + 18, y: 56, width: 78, height: 84, rx: 8, fill: "none", stroke: "#fff", "stroke-width": 4 }), sv("text", { x: x0 + wN + 18 + 39, y: 118, "text-anchor": "middle", "font-size": 66, "font-weight": 700, fill: "#fff", "font-family": F }, c.bgnum)] : null,
+        c.tributeMsg ? sv("text", { x: 500, y: 168, "text-anchor": "middle", "font-size": 28, "font-weight": 500, fill: "#e8e8e8", "font-family": F2 }, c.tributeMsg) : null));
+    }
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.dataset.h = H;
     return svg;
   }
 
@@ -100,12 +113,12 @@
     try {
       const b64 = async f => { const r = await fetch(f); const a = new Uint8Array(await r.arrayBuffer()); let s = ""; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); return btoa(s); };
       const [c7, c6, b5] = await Promise.all([b64("barlowc-700.woff2"), b64("barlowc-600.woff2"), b64("barlow-500.woff2")]);
-      const copy = svg.cloneNode(true); copy.setAttribute("xmlns", NS); copy.setAttribute("width", 1000); copy.setAttribute("height", 1414);
+      const copy = svg.cloneNode(true); copy.setAttribute("xmlns", NS); const HH = +svg.dataset.h || 1414; copy.setAttribute("width", 1000); copy.setAttribute("height", HH);
       const css = (fam, w, b) => "@font-face{font-family:'" + fam + "';font-weight:" + w + ";src:url(data:font/woff2;base64," + b + ") format('woff2');}";
       copy.insertBefore(sv("style", {}, css("Barlow Condensed", 700, c7) + css("Barlow Condensed", 600, c6) + css("Barlow", 500, b5)), copy.firstChild);
       const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml;charset=utf-8" }));
       const img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
-      const cv = document.createElement("canvas"); cv.width = 1000; cv.height = 1414; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 1000, 1414); g.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+      const cv = document.createElement("canvas"); cv.width = 1000; cv.height = HH; const g = cv.getContext("2d"); g.fillStyle = BG; g.fillRect(0, 0, 1000, HH); g.drawImage(img, 0, 0); URL.revokeObjectURL(url);
       const blob = await new Promise(r => cv.toBlob(r, "image/png")), file = new File([blob], name + ".png", { type: "image/png" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name + ".png"; document.body.append(a); a.click(); a.remove(); U().toast("Image enregistrée.");
@@ -130,7 +143,8 @@
     const base = prev ? prev.convoc : {};
     const startMs = new Date(e.starts_at).getTime();
     const C = { title: "Match de championnat", num: "", meetup: K().hm(new Date(startMs - 60 * 60000).toISOString()),
-      club_short: base.club_short || "", club_label: base.club_label || (t ? t.team.name : ""), snack: base.snack || "Toute l'équipe, organisez vous !", tshirt: base.tshirt || "", ...(e.convoc || {}) };
+      club_short: base.club_short || "", club_label: base.club_label || (t ? t.team.name : ""), snack: base.snack || "Toute l'équipe, organisez vous !", tshirt: base.tshirt || "", bgnum: base.bgnum != null ? base.bgnum : "11",
+      tribute: K().dkey(e.starts_at) === "2026-12-12" ? "Théo Lee" : "", tribute_msg: "Une minute de silence sera observée avant le match", ...(e.convoc || {}) };
     const boxes = C.boxes || {};
     const saveC = async patch => { const cur = await DB.get("events", e.id); cur.convoc = { ...C, ...(cur.convoc || {}), ...patch }; await DB.save("events", cur); };
 
@@ -186,7 +200,7 @@
     const tableLine = tableOn.length ? "Table de marque : " + tableOn.map(x => x.role + " " + P[x.pid].first_name).join(" · ") : "";
     const cdata = { tableLine, title: C.title + (C.num ? " N°" + C.num : ""), dateLine, club_short: C.club_short, club_label1: lab[0], club_label2: lab[1],
       oppName: opp, oppInitials: opp.split(/\s+/).map(w => w.charAt(0)).join("").slice(0, 3).toUpperCase(),
-      venueLine: [venue ? venue.name : e.venue_name, K().hm(e.starts_at)].filter(Boolean).join(" - "), address: addrNow, carpool: carpoolOn ? (C.carpool_text || CARPOOL) : "", meetLine: C.meetup ? "RDV à " + C.meetup : "", snack: C.snack, tshirt: C.tshirt };
+      venueLine: [venue ? venue.name : e.venue_name, K().hm(e.starts_at)].filter(Boolean).join(" - "), address: addrNow, carpool: carpoolOn ? (C.carpool_text || CARPOOL) : "", meetLine: C.meetup ? "RDV à " + C.meetup : "", snack: C.snack, tshirt: C.tshirt, bgnum: (C.bgnum || "").trim(), tribute: (C.tribute || "").trim(), tributeMsg: (C.tribute_msg || "").trim() };
     cdata.myLogo = await LogoUtil.dataUrl(LogoUtil.teamLogoSrc(t ? t.team : null)).catch(() => null);
     const club = await LogoUtil.clubFor(e.opponent); cdata.oppLogo = club ? club.logo : null;
     const svg = visual(cdata, null, L.map(l => l.map(p => shortName(p, convoked))));
@@ -264,6 +278,8 @@
         h("label", { class: "check" }, h("input", { type: "checkbox", checked: carpoolOn, onchange: async ev => { await saveC({ carpool: ev.target.checked }); rerender(); } }), "Message covoiturage" + (away ? " (match à l'extérieur : activé d'office)" : "")),
         carpoolOn ? inp("Texte du message covoiturage", "carpool_text", CARPOOL) : null,
         inp("Message du bas", "snack", "Toute l'équipe, organisez vous !"),
+        h("div", { class: "two" }, inp("Grand numéro en fond (vide = aucun)", "bgnum", "ex. 11"), inp("Bandeau d'hommage : nom (vide = pas de bandeau)", "tribute", "ex. Théo Lee")),
+        C.tribute ? inp("Bandeau d'hommage : message", "tribute_msg", "Une minute de silence sera observée avant le match") : null,
         h("p", { class: "sub" }, "Les noms se rangent par poste : 1 en bas à gauche, 2 en bas à droite, 3 en haut à gauche, 4 en haut à droite, 5 dans la raquette. Un joueur sans poste reconnu va dans la case la moins remplie. Le poste se règle dans la fiche du joueur.")),
       h("section", { class: "card" }, h("h3", { class: "tight" }, "Logo de l'adversaire"),
         h("div", { class: "oppbox" }, cdata.oppLogo ? LogoUtil.img(cdata.oppLogo, "logoprev") : h("span", { class: "logoprev auto" }, "?"),
