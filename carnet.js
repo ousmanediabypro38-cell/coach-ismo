@@ -15,7 +15,7 @@
   const TZ = "Europe/Paris";
   const monthFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, month: "short" });
   const dayNum = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, day: "numeric" });
-  const state = { filter: [], scope: "future", editBlock: null, editSid: null, newKind: null, lib: { q: "", kind: "" }, draft: null };
+  const state = { mode: "week", wk: 0, filter: [], scope: "future", editBlock: null, editSid: null, newKind: null, lib: { q: "", kind: "" }, draft: null };
   const DKEY = "ismo_blockdraft";
   try { state.draft = JSON.parse(localStorage.getItem(DKEY) || "null"); } catch (e) {}
   const putDraft = d => { state.draft = d; try { d ? localStorage.setItem(DKEY, JSON.stringify(d)) : localStorage.removeItem(DKEY); } catch (e) {} };
@@ -49,11 +49,13 @@
   }
 
   const tabs = active => h("div", { class: "chips filter" },
-    h("button", { class: "chip" + (active === "sessions" ? " on" : ""), onclick: () => U().setView({ name: "carnet" }) }, "Séances"),
+    h("button", { class: "chip" + (active === "week" ? " on" : ""), onclick: () => { state.mode = "week"; U().setView({ name: "carnet" }); } }, "Semaine"),
+    h("button", { class: "chip" + (active === "sessions" ? " on" : ""), onclick: () => { state.mode = "list"; U().setView({ name: "carnet" }); } }, "Toutes les séances"),
     h("button", { class: "chip" + (active === "library" ? " on" : ""), onclick: () => U().setView({ name: "library" }) }, "Exercices"));
 
   // ---------- liste des séances ----------
   async function carnetView() {
+    if (state.mode === "week") return weekView();
     const c = await context();
     const today = K().todayKey();
     const inFilter = s => !state.filter.length || state.filter.includes(s.team_season_id);
@@ -538,6 +540,108 @@
         if (!confirm("Supprimer cet exercice de la bibliothèque ? Les séances qui l'utilisent gardent leur copie.")) return;
         await DB.remove("exercises", old); U().setView({ name: "library" });
       } }, Icon("trash", 18), "Supprimer") : null);
+  }
+
+  // ---------- vue Semaine : entraînements du lundi au vendredi, matchs le week-end ----------
+  const DOW = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+  const pad = n => String(n).padStart(2, "0");
+  const dk = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const mondayOf = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + 7 * off); return d; };
+  const at = (day, hhmm) => { const [a, b] = hhmm.split(":").map(Number); const d = new Date(day); d.setHours(a, b, 0, 0); return d.toISOString(); };
+  const mkToken = () => { const b = new Uint8Array(16); crypto.getRandomValues(b); return Array.from(b, x => x.toString(16).padStart(2, "0")).join(""); };
+
+  async function slotsModal(c, rerender) {
+    const rows = [];
+    for (const t of c.teams) {
+      const cur = (await DB.getMeta("slots_" + t.ts.id)) || [];
+      const box = h("div", { class: "chips" });
+      const state2 = cur.map(x => ({ ...x }));
+      const draw = () => box.replaceChildren(...[state2.map((x, i) => h("span", { class: "pill" }, DOW[x.dow] + " " + x.time + " · " + x.dur + " min ", h("button", { class: "small ghost", onclick: () => { state2.splice(i, 1); draw(); } }, "×")))].flat());
+      draw();
+      const day = h("select", {}, [1, 2, 3, 4, 5, 6, 7].map(i => h("option", { value: i }, DOW[i])));
+      const time = h("input", { type: "time", value: "18:00" }), dur = h("input", { type: "number", value: 90, min: 15, step: 5, style: "width:80px" });
+      rows.push({ t, state2 });
+      c.__rows = rows;
+      rows[rows.length - 1].node = h("div", { class: "card" }, h("strong", {}, t.team.name), box,
+        h("div", { class: "btns wrap" }, day, time, dur, h("button", { class: "small", onclick: () => { state2.push({ dow: +day.value, time: time.value || "18:00", dur: +dur.value || 90 }); state2.sort((a, b) => a.dow - b.dow || a.time.localeCompare(b.time)); draw(); } }, "Ajouter ce créneau")));
+    }
+    window.Modal.open({ title: "Créneaux d'entraînement", body: h("div", {}, h("p", { class: "sub" }, "Indique les jours et heures habituels de chaque équipe : les entraînements apparaissent ensuite chaque semaine tout seuls."), rows.map(r => r.node)),
+      actions: [{ label: "Annuler", close: true }, { label: "Enregistrer", primary: true, close: true, onclick: async () => { for (const r of rows) await DB.setMeta("slots_" + r.t.ts.id, r.state2); rerender(); } }] });
+  }
+
+  async function weekView() {
+    const c = await context();
+    const rerender = () => U().setView({ name: "carnet" });
+    const mon = mondayOf(state.wk), days = [...Array(7)].map((_, i) => { const d = new Date(mon); d.setDate(d.getDate() + i); return d; });
+    const keys = days.map(dk), inF = x => !state.filter.length || state.filter.includes(x.team_season_id);
+    const evs = (await DB.live("events")).filter(e => !e.deleted_at && e.team_season_id && c.info[e.team_season_id] && inF(e));
+    const [ansAll, attAll] = await Promise.all([DB.live("session_answers").catch(() => []), DB.live("session_attendance")]);
+    const slots = {}; for (const t of c.teams) slots[t.ts.id] = (await DB.getMeta("slots_" + t.ts.id)) || [];
+    const sessions = c.sessions.filter(x => !x.deleted_at && x.status !== "annulee" && inF(x));
+    const ensure = async it => {
+      if (it.s) return it.s;
+      return await DB.save("sessions", { team_season_id: it.ts, starts_at: it.start, duration_min: it.dur || 90, venue_id: it.venue || null, title: null, status: Date.parse(it.start) < Date.now() ? "faite" : "prevue" });
+    };
+    const shareLink = async it => {
+      let s = await ensure(it);
+      if (!s.poll_token) { s = await DB.get("sessions", s.id); s.poll_token = mkToken(); await DB.save("sessions", s); }
+      const url = new URL("reponse.html?s=" + s.poll_token, location.href).href;
+      if (window.AppSync) { try { await window.AppSync(true); } catch (x) {} }
+      const text = "Présence à l'entraînement du " + DOW[(new Date(s.starts_at).getDay() + 6) % 7 + 1].toLowerCase() + " " + K().hm(s.starts_at) + " : réponds ici (30 secondes)";
+      try { if (navigator.share) { await navigator.share({ text, url }); rerender(); return; } } catch (x) { if (x && x.name === "AbortError") { rerender(); return; } }
+      try { await navigator.clipboard.writeText(text + "\n" + url); U().toast("Lien copié : colle-le dans le groupe de l'équipe."); } catch (x) { U().toast(url); }
+      rerender();
+    };
+    const dayItems = i => {
+      const key = keys[i], out = [];
+      for (const s of sessions) if (K().dkey(s.starts_at) === key) out.push({ s, ts: s.team_season_id, start: s.starts_at });
+      const has = ts => out.some(o => o.ts === ts);
+      for (const e of evs) if (e.kind === "entrainement" && e.status !== "annule" && K().dkey(e.starts_at) === key && !has(e.team_season_id)) out.push({ ts: e.team_season_id, start: e.starts_at, dur: e.ends_at ? Math.max(15, Math.round((Date.parse(e.ends_at) - Date.parse(e.starts_at)) / 60000)) : 90, venue: e.venue_id });
+      for (const t of c.teams) if (inF({ team_season_id: t.ts.id }) && !has(t.ts.id)) for (const sl of slots[t.ts.id]) if (sl.dow === i + 1) { out.push({ ts: t.ts.id, start: at(days[i], sl.time), dur: sl.dur }); break; }
+      return out.sort((a, b) => a.start.localeCompare(b.start));
+    };
+    const card = it => {
+      const s = it.s, past = Date.parse(it.start) < Date.now();
+      const att = s ? attAll.filter(a => a.session_id === s.id) : [], ans = s ? ansAll.filter(a => a.session_id === s.id && !a.deleted_at) : [];
+      const n = k => att.filter(a => a.status === k).length, lates = att.filter(a => a.status === "present" && a.late_min > 0).length;
+      const na = k => ans.filter(a => a.answer === k).length;
+      const bits = [];
+      if (att.length) bits.push(h("span", { class: "pill ok" }, n("present") + " présents" + (lates ? " (" + lates + " en retard)" : "")), n("absent") ? h("span", { class: "pill bad" }, n("absent") + " absents") : null, n("blesse") ? h("span", { class: "pill warn" }, n("blesse") + " blessés") : null);
+      else if (past) bits.push(h("span", { class: "pill warn" }, "Appel à faire"));
+      if (ans.length) bits.push(h("span", { class: "pill" }, "Réponses : " + na("present") + " ok, " + na("retard") + " retard, " + na("peut_etre") + " peut-être, " + na("absent") + " non"));
+      const bl = s && (c.bySession[s.id] || []).length;
+      return h("div", { class: "item", style: "display:block" },
+        h("div", { class: "row" }, h("strong", {}, K().hm(it.start) + " · " + c.info[it.ts].team.name + (s && s.title ? " — " + s.title : "")), s ? statusChip(s) : h("span", { class: "pill" }, "Pas encore de page")),
+        h("div", { class: "chips", style: "margin:6px 0" }, bits.flat().filter(Boolean), bl ? h("span", { class: "pill" }, bl + " bloc" + (bl > 1 ? "s" : "")) : null),
+        h("div", { class: "btns wrap" },
+          h("button", { class: "small", onclick: async () => { const x = await ensure(it); U().setView({ name: "session", id: x.id }); } }, Icon("check", 16), "Présences, retards, constat"),
+          h("button", { class: "small ghost", onclick: () => shareLink(it) }, Icon("upload", 16), s && s.poll_token ? "Renvoyer le lien" : "Lien de présence")));
+    };
+    const matchRow = e => h("button", { class: "item btnitem", onclick: () => U().setView({ name: "match", id: e.id }) },
+      h("div", { style: "flex:1;text-align:left" }, h("strong", {}, K().hm(e.starts_at) + " · " + c.info[e.team_season_id].team.name + " — " + (e.opponent || "Match")), h("div", { class: "sub" }, e.status === "joue" || e.score_us != null ? "Score : " + e.score_us + "-" + e.score_them : "Match")), h("span", { class: "pill" }, "Match"));
+    const addTraining = async i => {
+      const tsSel = h("select", {}, c.teams.map(x => h("option", { value: x.ts.id }, x.team.name))), time = h("input", { type: "time", value: "18:00" });
+      window.Modal.open({ title: "Ajouter un entraînement le " + DOW[i + 1].toLowerCase() + " " + days[i].getDate(), body: h("div", {}, U().field("Équipe", tsSel), U().field("Heure", time)),
+        actions: [{ label: "Annuler", close: true }, { label: "Créer", primary: true, close: true, onclick: async () => { const x = await ensure({ ts: tsSel.value, start: at(days[i], time.value || "18:00") }); U().setView({ name: "session", id: x.id }); } }] });
+    };
+    const fmt = d => d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    const noSlots = c.teams.every(t => !slots[t.ts.id].length);
+    return [
+      h("div", { class: "row" }, h("h2", {}, "Carnet d'entraînement"),
+        h("div", { class: "btns" }, h("button", { class: "ghost", onclick: () => slotsModal(c, rerender) }, "Créneaux"), h("button", { onclick: () => U().setView({ name: "sessionForm" }) }, Icon("plus", 18), "Nouvelle séance"))),
+      tabs("week"),
+      h("div", { class: "chips filter" }, c.teams.map(x => h("button", { class: "chip" + (state.filter.includes(x.ts.id) ? " on" : ""), onclick: () => { state.filter = state.filter.includes(x.ts.id) ? state.filter.filter(i => i !== x.ts.id) : [...state.filter, x.ts.id]; rerender(); } }, x.team.name))),
+      h("div", { class: "row" }, h("button", { class: "small ghost", onclick: () => { state.wk--; rerender(); } }, Icon("chevL", 16), "Précédente"),
+        h("strong", {}, "Semaine du " + fmt(days[0]) + " au " + fmt(days[6])), h("div", { class: "btns" }, state.wk ? h("button", { class: "small ghost", onclick: () => { state.wk = 0; rerender(); } }, "Aujourd'hui") : null,
+        h("button", { class: "small ghost", onclick: () => { state.wk++; rerender(); } }, "Suivante"))),
+      noSlots ? h("section", { class: "card" }, h("p", { class: "sub" }, "Pour voir tes entraînements chaque semaine, indique les jours et heures de tes équipes."), h("button", { class: "small", onclick: () => slotsModal(c, rerender) }, "Régler les créneaux")) : null,
+      days.map((d, i) => { const its = i < 5 ? dayItems(i) : dayItems(i), ms = evs.filter(e => e.kind === "match" && K().dkey(e.starts_at) === keys[i]).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+        const today = keys[i] === K().todayKey();
+        return h("section", { class: "wkday", style: today ? "border-left:3px solid var(--green);padding-left:10px" : "" },
+          h("div", { class: "row" }, h("h3", {}, DOW[i + 1] + " " + d.getDate() + (today ? " · aujourd'hui" : "")), h("button", { class: "small ghost", onclick: () => addTraining(i) }, Icon("plus", 14), "Entraînement")),
+          its.length || ms.length ? [its.map(card), ms.map(matchRow)] : h("p", { class: "sub" }, i >= 5 ? "Pas de match." : "Pas d'entraînement prévu."));
+      })
+    ].flat(Infinity).filter(Boolean);
   }
 
   Object.assign(window.Views, { carnet: carnetView, session: sessionView, sessionForm, library: libraryView, exerciseForm });
