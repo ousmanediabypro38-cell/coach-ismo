@@ -28,7 +28,7 @@
     const [mem, pl] = await Promise.all([DB.live("memberships"), DB.live("players")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
     return mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id])
-      .map(m => ({ ...P[m.player_id], jersey: m.jersey_number }))
+      .map(m => ({ ...P[m.player_id], jersey: e.jerseys && e.jerseys[m.player_id] != null ? e.jerseys[m.player_id] : m.jersey_number }))
       .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name));
   }
   const stintsOf = async eid => (await DB.live("match_stints")).filter(s => s.event_id === eid);
@@ -196,7 +196,7 @@
     const go = async live => {
       const starters = players.filter(p => get(p) === 2).map(p => p.id);
       if (live && starters.length !== 5) { U().toast("Choisis exactement 5 joueurs de départ."); return; }
-      if (window.NumbersUtil && (await window.NumbersUtil.confirm(e.team_season_id, players.filter(p => get(p) > 0))) === false) return;   // numéros de maillot : manquants / doublons entre sélectionnés
+      if (window.NumbersUtil && (await window.NumbersUtil.confirm(e.team_season_id, players.filter(p => get(p) > 0), e)) === false) return;   // numéros de maillot : manquants / doublons entre sélectionnés
       const cur = await DB.get("events", e.id);
       cur.nb_periods = S.per; cur.game_min = +len.value || S.len; try { localStorage.setItem("ismo_len_" + e.team_season_id, JSON.stringify({ per: S.per, len: cur.game_min })); } catch (x) {} cur.squad = players.filter(p => get(p) > 0).map(p => p.id);
       cur.live = live ? { q: 1, qstart: null, court: starters, last: null } : null;
@@ -259,6 +259,7 @@
           if (!confirm("Terminer le match ? Tu pourras corriger les temps ensuite.")) return;
           const cur = await DB.get("events", e.id); await finish(cur); releaseWake(); rerender();
         } }, "Terminer le match"),
+        h("button", { class: "ghost", onclick: () => window.OppNotes.open(e, rerender) }, Icon("edit", 16), "Notes adverses" + (window.OppNotes.size(e.opp_notes) ? " (" + window.OppNotes.size(e.opp_notes) + ")" : "")),
         h("button", { class: "ghost danger", onclick: () => restartSheet(e) }, Icon("refresh", 16), "Recommencer la feuille")));
   }
 

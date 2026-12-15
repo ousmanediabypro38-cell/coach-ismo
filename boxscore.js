@@ -12,7 +12,7 @@
     if (!e || e.deleted_at) { U().setView({ name: "cal" }); return []; }
     const [mem, pl, boxes, teams, av] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("match_boxscores"), U().loadTeams(), DB.live("match_availability")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p])), t = teams.find(x => x.ts.id === e.team_season_id);
-    const fullRoster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id]).map(m => ({ ...P[m.player_id], jersey: m.jersey_number }))
+    const fullRoster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id]).map(m => ({ ...P[m.player_id], jersey: e.jerseys && e.jerseys[m.player_id] != null ? e.jerseys[m.player_id] : m.jersey_number }))
       .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name));
     const mine = Object.fromEntries(boxes.filter(b => b.event_id === e.id && !b.deleted_at).map(b => [b.player_id, b]));
     // Seuls les joueurs sélectionnés apparaissent : convoqués (présences), sinon groupe du match, sinon tout l'effectif. Ceux déjà saisis restent affichés.

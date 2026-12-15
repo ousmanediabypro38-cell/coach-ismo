@@ -60,6 +60,14 @@
     const future = state.scope === "future";
     const list = c.sessions.filter(inFilter).filter(s => future ? K().dkey(s.starts_at) >= today : K().dkey(s.starts_at) < today)
       .sort((a, b) => future ? a.starts_at.localeCompare(b.starts_at) : b.starts_at.localeCompare(a.starts_at));
+    // entraînements du calendrier sans page de séance : une page se crée en un appui (présences, constat, bilan)
+    const gh = (await DB.live("events")).filter(e => e.kind === "entrainement" && !e.deleted_at && e.status !== "annule" && e.team_season_id && c.info[e.team_season_id] && inFilter(e) && (future ? K().dkey(e.starts_at) >= today : K().dkey(e.starts_at) < today)
+      && !c.sessions.some(x => !x.deleted_at && x.team_season_id === e.team_season_id && K().dkey(x.starts_at) === K().dkey(e.starts_at)));
+    const all = [...list.map(s => ({ t: s.starts_at, s })), ...gh.map(e => ({ t: e.starts_at, e }))].sort((a, b) => future ? a.t.localeCompare(b.t) : b.t.localeCompare(a.t));
+    const openGhost = async e => {
+      const ses = await DB.save("sessions", { team_season_id: e.team_season_id, starts_at: e.starts_at, duration_min: e.ends_at ? Math.max(15, Math.round((Date.parse(e.ends_at) - Date.parse(e.starts_at)) / 60000)) : 90, venue_id: e.venue_id || null, title: null, status: new Date(e.starts_at).getTime() < Date.now() ? "faite" : "prevue" });
+      U().setView({ name: "session", id: ses.id });
+    };
     const scope = (k, label) => h("button", { class: "chip" + (state.scope === k ? " on" : ""), onclick: () => { state.scope = k; U().setView({ name: "carnet" }); } }, label);
     return [
       h("div", { class: "row" }, h("h2", {}, "Carnet d'entraînement"),
@@ -73,7 +81,11 @@
         c.teams.map(x => h("button", { class: "chip" + (state.filter.includes(x.ts.id) ? " on" : ""), onclick: () => {
           state.filter = state.filter.includes(x.ts.id) ? state.filter.filter(i => i !== x.ts.id) : [...state.filter, x.ts.id]; U().setView({ name: "carnet" });
         } }, x.team.name))),
-      list.length ? list.map(s => {
+      all.length ? all.map(it => { if (it.e) { const e = it.e; return h("button", { class: "item btnitem", style: "border-style:dashed", onclick: () => openGhost(e) },
+          h("div", { class: "date-tile" }, h("span", { class: "d" }, dayNum.format(new Date(e.starts_at))), h("span", { class: "m" }, monthFmt.format(new Date(e.starts_at)))),
+          h("div", { style: "flex:1;min-width:0" }, h("strong", {}, "Entraînement"), h("div", { class: "sub" }, teamName(e, c) + " — " + K().hm(e.starts_at) + " · du calendrier, page pas encore ouverte")),
+          h("div", { class: "chips" }, h("span", { class: "pill warn" }, "Ouvrir la page"))); }
+        const s = it.s;
         const bl = c.bySession[s.id] || [];
         return h("button", { class: "item btnitem", onclick: () => U().setView({ name: "session", id: s.id }) },
           h("div", { class: "date-tile" }, h("span", { class: "d" }, dayNum.format(new Date(s.starts_at))), h("span", { class: "m" }, monthFmt.format(new Date(s.starts_at)))),
@@ -131,7 +143,8 @@
   const nameOf = p => [p.first_name || p.prenom, p.last_name || p.nom].filter(Boolean).join(" ") || "Joueur";
   // Données communes à « Présences » et « Faire les équipes » : effectif + joueurs invités de la séance.
   async function attData(s, rerender) {
-    const [mem, pl, att] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("session_attendance")]);
+    const [mem, pl, att, ansAll] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("session_attendance"), DB.live("session_answers").catch(() => [])]);
+    const ans = Object.fromEntries(ansAll.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
     const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id])
       .map(m => ({ m, p: P[m.player_id] }))
@@ -143,12 +156,12 @@
     const set = async (p, patch, quiet) => {
       const cur = mine[p.id] || { id: await attId(s.id, p.id), session_id: s.id, player_id: p.id, status: "present", group_label: null };
       const next = { ...cur, ...patch };
-      if (next.status !== "present") next.group_label = null;
+      if (next.status !== "present") { next.group_label = null; next.late_min = null; }
       const wasComplete = roster.every(r => mine[r.p.id]), lastOne = roster.filter(r => !mine[r.p.id]).length === 1 && !mine[p.id];
       await DB.save("session_attendance", next); rerender();
       if (lastOne && !wasComplete && window.PresenceUtil && !quiet) setTimeout(() => window.PresenceUtil.confirm(s, rerender), 250);   // dernier joueur noté : fenêtre de confirmation
     };
-    return { roster, guests, mine, P, set, all: [...roster, ...guests], status: p => (mine[p.id] ? mine[p.id].status : null) };
+    return { roster, guests, mine, ans, P, set, all: [...roster, ...guests], status: p => (mine[p.id] ? mine[p.id].status : null) };
   }
 
   // Ajout d'un joueur qui n'est pas dans l'équipe (essai, autre club, joueur de passage)
@@ -172,23 +185,58 @@
     } }] });
   }
 
+  // Lien de réponse pour les joueurs (même principe que pour les matchs)
+  function pollCard(s, team, rerender) {
+    const url = s.poll_token ? new URL("reponse.html?s=" + s.poll_token, location.href).href : null;
+    const minors = team && /u\s*\d{2}|\bu1\d|cadet|minime|poussin|benjamin/i.test(team.name);
+    const make = async () => {
+      if (minors && !confirm("Cette équipe est composée de mineurs. Le lien affiche les prénoms des joueurs à toute personne qui l'a. Créer quand même le lien ?")) return;
+      const b = new Uint8Array(16); crypto.getRandomValues(b);
+      const cur = await DB.get("sessions", s.id); cur.poll_token = Array.from(b, x => x.toString(16).padStart(2, "0")).join(""); await DB.save("sessions", cur); rerender();
+    };
+    const share = async () => {
+      const text = "Présence à l'entraînement du " + K().cap(K().dayFmt.format(new Date(s.starts_at))) + " : réponds ici (30 secondes)";
+      try { if (navigator.share) { await navigator.share({ text, url }); return; } } catch (x) { if (x && x.name === "AbortError") return; }
+      try { await navigator.clipboard.writeText(text + "\n" + url); U().toast("Lien copié : colle-le dans ton groupe."); } catch (x) { U().toast("Copie impossible : " + url); }
+    };
+    return !url ? [h("p", { class: "sub" }, "Crée un lien à envoyer dans ton groupe. Chaque joueur choisit son prénom et répond « Je viens », « Je viens en retard », « Peut-être » ou « Je ne viens pas ». Un mot est obligatoire pour un retard, un « peut-être » ou une absence."),
+        h("div", { class: "btns wrap" }, h("button", { class: "small", onclick: make }, "Créer le lien de réponse"))]
+      : [h("p", { class: "sub" }, s._dirty ? "Le lien sera actif dès que l'appli aura synchronisé (pastille verte en haut). Attends avant de l'envoyer." : "Lien prêt. Il se ferme 1 h après le début de la séance."),
+        h("input", { readonly: "true", value: url, onfocus: ev => ev.target.select() }),
+        h("div", { class: "btns wrap" },
+          h("button", { class: "small", onclick: share }, Icon("upload", 16), "Envoyer le lien"),
+          h("button", { class: "small ghost", onclick: async () => { if (window.AppSync) await window.AppSync(true); rerender(); } }, "Actualiser les réponses"),
+          h("button", { class: "small ghost danger", onclick: async () => { if (!confirm("Désactiver ce lien ? Les joueurs ne pourront plus répondre avec.")) return; const cur = await DB.get("sessions", s.id); cur.poll_token = null; await DB.save("sessions", cur); rerender(); } }, "Désactiver"))];
+  }
+
   async function attendanceSection(s, rerender) {
     if (!s.team_season_id) return h("p", { class: "sub" }, "Choisis une équipe pour la séance afin de faire l'appel.");
-    const d = await attData(s, rerender), { roster, guests, mine, set, status } = d;
+    const d = await attData(s, rerender), { roster, guests, mine, set, status, ans } = d;
     const addBtn = h("button", { class: "small ghost", onclick: () => addGuest(s, d, rerender) }, Icon("plus", 16), "Joueur invité");
     if (!roster.length && !guests.length) return h("div", {}, h("p", { class: "sub" }, "Aucun joueur dans l'effectif de cette équipe."), addBtn);
     const count = k => d.all.filter(r => status(r.p) === k).length;
     const noted = d.all.filter(r => status(r.p)).length;
     const groupCounts = GROUPS.map(g => [g, d.all.filter(r => mine[r.p.id] && mine[r.p.id].status === "present" && mine[r.p.id].group_label === g).length]).filter(x => x[1]);
+    const AL = { present: "viendra", retard: "viendra en retard", peut_etre: "peut-être", absent: "ne viendra pas" };
+    const detail = (p, st, a) => {
+      const r = ans[p.id], kids = [];
+      if (r) kids.push(h("span", { class: "pill " + (r.answer === "present" ? "ok" : r.answer === "absent" ? "bad" : "warn") }, "Réponse : " + AL[r.answer] + (r.late_min ? " (~" + r.late_min + " min)" : "")), r.note ? h("span", { class: "sub" }, "« " + r.note + " »") : null);
+      if (st) {
+        const note = h("input", { class: "att-note", placeholder: st === "present" ? "Constat (facultatif)" : "Motif (facultatif)", value: a.note || "" }); note.addEventListener("change", () => set(p, { note: note.value.trim() || null }, true));
+        if (st === "present") { const late = h("input", { type: "number", min: 0, max: 90, class: "att-late", placeholder: "0", value: a.late_min || "" }); late.addEventListener("change", () => set(p, { late_min: late.value ? Math.max(0, +late.value) : null }, true)); kids.push(h("label", { class: "att-lbl" }, "Retard (min)", late)); }
+        kids.push(note);
+      }
+      return kids.length ? h("div", { class: "att-det" }, kids) : null;
+    };
     const rowOf = ({ m, p, guest }) => {
       const st = status(p), a = mine[p.id];
-      return h("div", { class: "att-row" },
+      return h("div", { class: "att-wrap" }, h("div", { class: "att-row" },
         h("div", { class: "att-name" }, h("span", { class: "num" }, m && m.jersey_number != null ? String(m.jersey_number) : guest ? "+" : "–"), h("span", {}, nameOf(p), guest ? h("small", { class: "sub", style: "margin-left:6px" }, "invité" + (p.guest_club ? " · " + p.guest_club : "")) : null)),
         h("div", { class: "seg", role: "group", "aria-label": "Présence de " + nameOf(p) }, Object.entries(ATT).map(([k, l]) =>
           h("button", { type: "button", class: "segb " + k + (st === k ? " on" : ""), onclick: () => set(p, { status: k }) }, l)),
           guest ? h("button", { type: "button", class: "segb", "aria-label": "Retirer de la séance", onclick: async () => { await DB.remove("session_attendance", mine[p.id]); rerender(); } }, Icon("trash", 14)) : null),
         st === "present" ? h("div", { class: "seg grp", role: "group", "aria-label": "Groupe de " + nameOf(p) }, GROUPS.map(g =>
-          h("button", { type: "button", class: "segb" + (a.group_label === g ? " on" : ""), "aria-label": "Groupe " + g, onclick: () => set(p, { group_label: a.group_label === g ? null : g }, true) }, g))) : h("div", { class: "seg grp ph" }));
+          h("button", { type: "button", class: "segb" + (a.group_label === g ? " on" : ""), "aria-label": "Groupe " + g, onclick: () => set(p, { group_label: a.group_label === g ? null : g }, true) }, g))) : h("div", { class: "seg grp ph" })), detail(p, st, a));
     };
     return h("div", {},
       h("div", { class: "row tight" },
@@ -197,7 +245,11 @@
         h("button", { class: "small ghost", onclick: async () => { for (const r of roster) if (!mine[r.p.id]) { const id = await attId(s.id, r.p.id); await DB.save("session_attendance", { id, session_id: s.id, player_id: r.p.id, status: "present", group_label: null }); } rerender(); } }, Icon("check", 16), "Tous présents")),
       h("div", { class: "btns wrap", style: "margin:8px 0" },
         h("button", { class: "small ghost", onclick: () => window.PresenceUtil.byList(s, rerender) }, Icon("users", 16), "Appel par liste de prénoms"),
-        h("button", { class: "small", onclick: () => window.PresenceUtil.confirm(s, rerender) }, Icon("check", 16), "Valider l'appel"), addBtn),
+        h("button", { class: "small", onclick: () => window.PresenceUtil.confirm(s, rerender) }, Icon("check", 16), "Valider l'appel"), addBtn,
+        Object.keys(ans).length ? h("button", { class: "small ghost", onclick: async () => {
+          let n = 0; for (const r of roster) { const x = ans[r.p.id]; if (!x || mine[r.p.id] || x.answer === "peut_etre") continue;
+            await DB.save("session_attendance", { id: await attId(s.id, r.p.id), session_id: s.id, player_id: r.p.id, status: x.answer === "absent" ? "absent" : "present", group_label: null, late_min: x.answer === "retard" ? (x.late_min || null) : null, note: x.note || null }); n++; }
+          U().toast(n ? n + " réponse(s) reprise(s) dans l'appel." : "Rien à reprendre : l'appel est déjà noté pour ceux qui ont répondu."); rerender(); } }, Icon("check", 16), "Reprendre les réponses") : null),
       h("div", { class: "att" }, roster.map(rowOf), guests.length ? h("p", { class: "sub", style: "margin:14px 0 2px" }, "Joueurs invités (hors effectif)") : null, guests.map(rowOf)));
   }
 
@@ -323,6 +375,7 @@
       state.editBlock === "new" ? blockForm(s, null, blocks, rerender) : null,
       h("div", { class: "quick" }, Object.entries(KINDS).map(([k, l]) => h("button", { class: "chip", onclick: () => startNew(k) }, "+ " + l))),
       h("h3", {}, "Présences et groupes"),
+      s.team_season_id ? h("section", { class: "card" }, h("h3", { class: "tight" }, "Lien de présence pour les joueurs"), pollCard(s, c.info[s.team_season_id] ? c.info[s.team_season_id].team : null, rerender)) : null,
       h("section", { class: "card" }, att),
       h("h3", {}, "Faire les équipes"),
       h("section", { class: "card" }, teamsCard),

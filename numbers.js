@@ -5,12 +5,13 @@
   const val = i => { const t = i.value.trim(); return /^\d{1,2}$/.test(t) ? +t : null; };
 
   // players : joueurs sélectionnés. Résout true quand tout est bon (ou confirmé), false si annulé.
-  async function confirm(tsId, players) {
+  async function confirm(tsId, players, ev) {
+    const ov = (ev && ev.jerseys) || {};
     const [mem, all] = await Promise.all([DB.live("memberships"), DB.live("memberships")]);
     const mine = Object.fromEntries(mem.filter(m => m.team_season_id === tsId).map(m => [m.player_id, m]));
-    const rows = players.map(p => { const m = mine[p.id]; const cur = m && m.jersey_number != null ? m.jersey_number : null;
+    const rows = players.map(p => { const m = mine[p.id]; const fiche = m && m.jersey_number != null ? m.jersey_number : null; const cur = ov[p.id] != null ? ov[p.id] : fiche;
       const old = cur == null ? all.filter(x => x.player_id === p.id && x.jersey_number != null && x.team_season_id !== tsId).map(x => x.jersey_number)[0] : null;   // numéro d'une saison précédente
-      return { p, m, cur, old: old == null ? null : old }; });
+      return { p, m, cur, fiche, old: old == null ? null : old }; });
     // numéros portés par des joueurs de l'équipe non sélectionnés (sert à la note « pas de problème »)
     const sel = new Set(players.map(p => p.id));
     const pl = Object.fromEntries((await DB.live("players")).map(p => [p.id, p]));
@@ -41,11 +42,20 @@
       ins.forEach(i => i.addEventListener("input", check));
       let done = false;
       api = window.Modal.open({ title: "Confirmer les numéros", onclose: () => { if (!done) resolve(false); },
-        body: h("div", {}, h("p", { class: "sub" }, players.length + " joueurs sélectionnés. Vérifie les maillots avant les 5 de départ. Un numéro n'est un problème que si les deux joueurs sont sélectionnés."), cards, msg),
+        body: h("div", {}, h("p", { class: "sub" }, players.length + " joueurs sélectionnés. Vérifie les maillots avant les 5 de départ. Un numéro différent de la fiche du joueur ne change que ce match."), cards, msg),
         actions: [{ label: "Annuler" }, { label: "Confirmer et continuer", primary: true, onclick: async () => {
           const v = ins.map(val); if (v.some(n => n == null) || new Set(v).size !== v.length) return false;
-          for (let i = 0; i < rows.length; i++) { const r = rows[i]; if (r.cur === v[i]) continue;
-            if (r.m) await DB.save("memberships", { ...r.m, jersey_number: v[i] }); else await DB.save("memberships", { player_id: r.p.id, team_season_id: tsId, jersey_number: v[i] }); }
+          const jer = { ...ov }, asks = [];
+          for (let i = 0; i < rows.length; i++) { const r = rows[i], n = v[i];
+            if (r.fiche == null) { delete jer[r.p.id]; if (r.m) await DB.save("memberships", { ...r.m, jersey_number: n }); else await DB.save("memberships", { player_id: r.p.id, team_season_id: tsId, jersey_number: n }); }   // pas de numéro sur la fiche : on l'y enregistre
+            else if (n === r.fiche) delete jer[r.p.id];
+            else { jer[r.p.id] = n; asks.push({ r, n }); } }   // numéro différent de la fiche : valable pour ce match seulement
+          if (ev && ev.id) { const cur = await DB.get("events", ev.id); cur.jerseys = Object.keys(jer).length ? jer : null; await DB.save("events", cur); ev.jerseys = cur.jerseys; }
+          // même numéro différent de la fiche sur plusieurs matchs : proposer de mettre la fiche à jour
+          if (ev && ev.id) { const evs = (await DB.live("events")).filter(x => x.id !== ev.id && x.kind === "match" && !x.deleted_at && x.jerseys);
+            for (const { r, n } of asks) { if (!evs.some(x => x.jerseys[r.p.id] === n)) continue; let skip = false; try { skip = !!(await DB.getMeta("numask_" + r.p.id + "_" + n)); } catch (x) {} if (skip) continue;
+              await new Promise(res => { window.Modal.open({ title: "Mettre à jour la fiche ?", onclose: () => res(), body: h("p", {}, full(r.p) + " a porté le " + n + " sur plusieurs matchs, mais sa fiche indique le " + r.fiche + ". Veux-tu changer le numéro sur sa fiche ?"),
+                actions: [{ label: "Non, garder le " + r.fiche, onclick: async () => { try { await DB.setMeta("numask_" + r.p.id + "_" + n, 1); } catch (x) {} res(); } }, { label: "Oui, mettre le " + n, primary: true, onclick: async () => { await DB.save("memberships", { ...r.m, jersey_number: n }); res(); } }] }); }); } }
           done = true; resolve(true); } }] });
       check();
     });

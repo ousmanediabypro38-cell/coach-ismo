@@ -24,6 +24,7 @@ h2 { font:600 1.1rem "Barlow", sans-serif; margin:0 0 10px; }
 button { font:600 1.1rem "Barlow", sans-serif; min-height:58px; border-radius:13px; border:1px solid #2b392f; background:#18201b; color:#ecf1ed; padding:10px 12px; cursor:pointer; }
 button:active { transform:scale(.98); }
 .yes { background:#23b574; color:#03160c; border-color:#23b574; } .maybe { background:#f2b23a; color:#1b1203; border-color:#f2b23a; } .no { background:#ef5b50; color:#1a0503; border-color:#ef5b50; }
+.late { background:#e0a63a; color:#1b1203; border-color:#e0a63a; } textarea, select { width:100%; font:400 1.05rem "Barlow", sans-serif; background:#18201b; color:#ecf1ed; border:1px solid #2b392f; border-radius:12px; padding:12px; margin:6px 0; } button[disabled] { opacity:.45; }
 .stack { display:grid; gap:12px; } .ghost { background:transparent; color:#98a99e; min-height:48px; }
 .ok { background:rgba(35,181,116,.13); border:1px solid #23b574; border-radius:14px; padding:18px; margin:6px 0 16px; }
 .ok b { font:700 1.5rem "Barlow Condensed", sans-serif; display:block; }
@@ -40,10 +41,10 @@ button:active { transform:scale(.98); }
 <script>
 (function () {
   const C = window.COACH_CONFIG, app = document.getElementById("app");
-  const token = new URLSearchParams(location.search).get("t") || "";
+  const QS = new URLSearchParams(location.search), SESSION = !!QS.get("s"), token = QS.get("s") || QS.get("t") || "";
   const LS = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   const meKey = "ismo_me_" + token, ansKey = "ismo_ans_" + token;
-  const LBL = { present: "Présent", peut_etre: "Peut-être", absent: "Absent" };
+  const LBL = { present: "Présent", peut_etre: "Peut-être", absent: "Absent", retard: "En retard" };
   let poll = null, me = LS.get(meKey);
 
   async function rpc(fn, args) {
@@ -56,7 +57,7 @@ button:active { transform:scale(.98); }
   const fmtDate = iso => { const d = new Date(iso); const f = (o) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", ...o }).format(d); const j = f({ weekday: "long", day: "numeric", month: "long" }); return j.charAt(0).toUpperCase() + j.slice(1) + " à " + f({ hour: "2-digit", minute: "2-digit" }).replace(":", "h"); };
   const label = p => p.name + (poll.players.filter(x => x.name === p.name).length > 1 && p.initial ? " " + p.initial + "." : "");
 
-  function head() { return [el("h1", {}, (poll.team || "Match") + (poll.opponent ? " — " + poll.opponent : "")),
+  function head() { return [el("h1", {}, SESSION ? "Entraînement · " + (poll.team || "") : (poll.team || "Match") + (poll.opponent ? " — " + poll.opponent : "")),
     el("div", { class: "when" }, el("b", {}, fmtDate(poll.starts_at)), poll.venue ? poll.venue : "")]; }
 
   function pickPlayer() {
@@ -74,24 +75,34 @@ button:active { transform:scale(.98); }
       el("h2", {}, done ? "Tu veux changer ta réponse ?" : "Salut " + p.name + ", tu es là ?"),
       el("div", { class: "stack" },
         el("button", { class: "yes", onclick: () => send("present") }, "Je viens"),
-        el("button", { class: "maybe", onclick: () => send("peut_etre") }, "Peut-être"),
-        el("button", { class: "no", onclick: () => send("absent") }, "Je ne viens pas"),
+        SESSION ? el("button", { class: "late", onclick: () => askNote("retard") }, "Je viens en retard") : null,
+        el("button", { class: "maybe", onclick: () => SESSION ? askNote("peut_etre") : send("peut_etre") }, "Peut-être"),
+        el("button", { class: "no", onclick: () => SESSION ? askNote("absent") : send("absent") }, "Je ne viens pas"),
         el("button", { class: "ghost", onclick: () => { LS.set(meKey, ""); me = null; pickPlayer(); } }, "Ce n'est pas moi")),
       msg ? el("p", { class: "err" }, msg) : null);
   }
-  async function send(status) {
+  // entraînements : un mot est obligatoire pour « en retard », « peut-être » et « je ne viens pas »
+  function askNote(status) {
+    const ask = { retard: "Pourquoi et à quelle heure arrives-tu ?", peut_etre: "Qu'est-ce qui t'empêche d'être sûr ?", absent: "Pourquoi ne viens-tu pas ?" };
+    const ta = el("textarea", { rows: 3, placeholder: "Écris un mot pour ton coach (obligatoire)" });
+    const sel = status === "retard" ? el("select", {}, [5, 10, 15, 20, 30, 45, 60].map(m => el("option", { value: m }, "environ " + m + " min de retard"))) : null;
+    const go = el("button", { class: "yes", disabled: "true", onclick: () => send(status, ta.value.trim(), sel ? +sel.value : null) }, "Envoyer ma réponse");
+    ta.addEventListener("input", () => { if (ta.value.trim().length >= 2) go.removeAttribute("disabled"); else go.setAttribute("disabled", "true"); });
+    show(head(), el("h2", {}, LBL[status] + " : " + ask[status]), sel, ta, el("div", { class: "stack", style: "margin-top:12px" }, go, el("button", { class: "ghost", onclick: () => askStatus() }, "Retour")));
+  }
+  async function send(status, note, late) {
     show(el("p", { class: "sub", style: "margin-top:28px" }, "Envoi…"));
     try {
-      const r = await rpc("poll_answer", { p_token: token, p_player: me, p_status: status });
+      const r = SESSION ? await rpc("spoll_answer", { p_token: token, p_player: me, p_answer: status, p_note: note || null, p_late: late || null }) : await rpc("poll_answer", { p_token: token, p_player: me, p_status: status });
       if (r && r.ok) { LS.set(ansKey, status); askStatus(); }
-      else if (r && r.error === "closed") closed(); else askStatus("Ça n'a pas marché. Réessaie, ou préviens ton coach.");
+      else if (r && r.error === "closed") closed(); else if (r && r.error === "note") askNote(status); else askStatus("Ça n'a pas marché. Réessaie, ou préviens ton coach.");
     } catch (e) { askStatus("Pas de connexion. Réessaie dans un instant."); }
   }
-  function closed() { show(el("h1", {}, "Réponses closes"), el("p", { class: "sub" }, "Ce match est passé, on ne peut plus répondre.")); }
+  function closed() { show(el("h1", {}, "Réponses closes"), el("p", { class: "sub" }, SESSION ? "Cette séance a commencé, on ne peut plus répondre." : "Ce match est passé, on ne peut plus répondre.")); }
   async function start() {
     if (!token) { show(el("h1", {}, "Lien incomplet"), el("div", { class: "err" }, "Demande le lien complet à ton coach.")); return; }
     try {
-      poll = await rpc("poll_get", { p_token: token });
+      poll = await rpc(SESSION ? "spoll_get" : "poll_get", { p_token: token });
       if (!poll) { show(el("h1", {}, "Lien invalide"), el("div", { class: "err" }, "Ce lien n'est plus actif. Demande-en un nouveau à ton coach.")); return; }
       if (poll.closed) { closed(); return; }
       me && poll.players.some(p => p.id === me) ? askStatus() : pickPlayer();

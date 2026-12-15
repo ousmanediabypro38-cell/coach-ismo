@@ -604,3 +604,23 @@ body.fs #fsbtn { background:var(--green); color:var(--green-ink); border-color:v
 .nmrow input { width:20px; height:20px; }
 @media (max-width:720px) { .nmrow { grid-template-columns:24px 1fr; } .nmrow > span, .nmrow > b { grid-column:2; } }
 .phsel { max-width:210px; padding:6px 10px; }
+
+/* v77 : notes adverses */
+.oppn h4 { margin:14px 0 6px; font:700 1.15rem "Barlow Condensed", sans-serif; }
+.oppn .on-pl { border-top:1px solid var(--line, #223027); padding:10px 0; }
+.oppn .on-top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.oppn .on-nm { flex:1 1 140px; }
+.oppn .on-f { display:flex; align-items:center; gap:6px; }
+.oppn .dot { width:22px; height:22px; min-height:0; padding:0; border-radius:50%; border:2px solid #6b7d71; background:transparent; }
+.oppn .dot.f { background:#ef5b50; border-color:#ef5b50; }
+.oppn .on-alert { color:#ef5b50; margin:4px 0; font-weight:600; }
+.oppn .on-add { display:flex; gap:8px; margin:10px 0; } .oppn .on-add .on-num { width:64px; text-align:center; } .oppn .on-add input:not(.on-num) { flex:1; }
+.oppn .chip.bad.on { background:rgba(239,91,80,.14); border-color:#ef5b50; color:#ef5b50; }
+.oppn textarea { width:100%; margin-top:10px; }
+.paper .bblock p, .paper .card p { margin:4px 0; }
+
+/* v77 : présences aux entraînements */
+.att-wrap { border-top:1px solid var(--line, #223027); } .att-wrap:first-child { border-top:0; }
+.att-det { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:0 0 10px 52px; }
+.att-det .att-note { flex:1 1 220px; min-width:180px; } .att-det .att-late { width:70px; text-align:center; }
+.att-det .att-lbl { display:flex; align-items:center; gap:8px; color:#9fb0a5; font-size:.95rem; }

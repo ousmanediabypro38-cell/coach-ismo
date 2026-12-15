@@ -27,7 +27,7 @@
     if (!e || e.deleted_at) { U().setView({ name: "cal" }); return []; }
     const teams = await U().loadTeams(), t = teams.find(x => x.ts.id === e.team_season_id);
     const [mem, pl, boxes, acts, stints] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("match_boxscores").catch(() => []), DB.live("match_actions"), DB.live("match_stints")]);
-    const P = Object.fromEntries(pl.map(p => [p.id, p])), jer = {}; mem.filter(m => m.team_season_id === e.team_season_id).forEach(m => jer[m.player_id] = m.jersey_number);
+    const P = Object.fromEntries(pl.map(p => [p.id, p])), jer = {}; mem.filter(m => m.team_season_id === e.team_season_id).forEach(m => jer[m.player_id] = e.jerseys && e.jerseys[m.player_id] != null ? e.jerseys[m.player_id] : m.jersey_number);
     const ea = acts.filter(a => a.event_id === e.id), eb = boxes.filter(b => b.event_id === e.id && !b.deleted_at);
     const rows = [];
     if (ea.length) {
@@ -48,6 +48,7 @@
     const blocks = [["Ce qui a marché", e.mission_worked], ["À corriger", e.mission_fix], ["Objectif pour la prochaine fois", e.mission_next]].filter(b => b[1]);
     const top = rows[0] && rows[0].pts > 0 ? rows[0] : null;
     const mode = (k, l) => h("button", { class: "chip" + (st.mode === k ? " on" : ""), onclick: () => { st.mode = k; rerender(); } }, l);
+    const oppCard = coach && window.OppNotes ? window.OppNotes.card(e, rerender) : null;
     return [
       h("div", { class: "noprint" },
         h("button", { class: "small ghost back", onclick: () => U().setView({ name: "match", id: e.id }) }, Icon("chevL", 18), "Le match"),
@@ -67,6 +68,7 @@
           h("p", { class: "psub" }, "● = 5 de départ")) : h("p", { class: "psub" }, "Aucune stat saisie pour ce match : utilise « Saisir les stats après match »."),
         rows.length ? h("div", { class: "bkpis" }, [["Points marqués", T.pts], ["Paniers à 3 pts", T.p3], ["Lancers francs réussis", T.ft]].concat(coach ? [["Fautes d'équipe", T.fouls]] : []).map(([l, x]) => h("div", {}, h("b", {}, x), h("span", {}, l)))) : null,
         top ? h("div", { class: "psec" }, h("h3", {}, "Meilleur marqueur"), h("p", { class: "ptext" }, nm(top.p) + " — " + top.pts + " points")) : null,
+        oppCard,
         blocks.length ? h("div", { class: "psec" }, blocks.map(([l, x]) => h("div", { class: "bblock" }, h("h4", {}, l), h("p", { class: "ptext" }, x)))) : null,
         h("footer", { class: "pfoot" }, "COACH ISMO · " + (coach ? "version coach" : "version joueurs")))
     ];

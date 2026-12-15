@@ -40,6 +40,17 @@
     const tiles = [["Matchs joués", M.gp], ["Points / match", f1(M.ptsAvg)], ["Meilleur match", M.withP.length ? Math.max(...M.withP.map(r => S().summary([r]).ptsAvg)) + " pts" : "—"],
       ["Minutes / match", M.minAvg != null ? S().mmss(M.minAvg) : "—"], ["Paniers à 3 pts", M.p3 || "—"], ["Lancers francs réussis", M.ft || "—"], ["Titularisations", M.starts || "—"], ["Points au total", M.ptsTot || "—"]];
     const chart = formChart(rows);
+    // assiduité aux entraînements (séances faites ou passées de cette équipe)
+    const [allSes, allAtt] = await Promise.all([DB.live("sessions"), DB.live("session_attendance")]);
+    const ses = allSes.filter(x => x.team_season_id === v.tsId && x.status !== "annulee" && Date.parse(x.starts_at) < Date.now()).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    const myAtt = Object.fromEntries(allAtt.filter(a => a.player_id === p.id).map(a => [a.session_id, a]));
+    const noted = ses.filter(x => myAtt[x.id]);
+    const nPres = noted.filter(x => myAtt[x.id].status === "present").length, nAbs = noted.filter(x => myAtt[x.id].status === "absent").length, nBle = noted.filter(x => myAtt[x.id].status === "blesse").length;
+    const lates = noted.filter(x => myAtt[x.id].status === "present" && myAtt[x.id].late_min > 0);
+    const rate = noted.length ? Math.round(100 * nPres / noted.length) : null;
+    const attTiles = noted.length ? [["Séances suivies", noted.length], ["Présences", nPres], ["Retards", lates.length + (lates.length ? " (" + lates.reduce((t, x) => t + myAtt[x.id].late_min, 0) + " min)" : "")], ["Absences", nAbs], ["Blessé", nBle], ["Assiduité", rate + " %"]] : null;
+    const dd = x => new Date(x.starts_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+    const attLog = noted.filter(x => myAtt[x.id].status !== "present" || myAtt[x.id].late_min > 0 || myAtt[x.id].note);
     const sec = (t, b) => h("div", { class: "psec" }, h("h3", {}, t), b);
     return [
       h("div", { class: "noprint" },
@@ -50,12 +61,15 @@
           h("div", { class: "pdfopts" }, chk("nom", "Nom de famille"), chk("photo", "Photo"), chk("matchs", "Tableau match par match"), chk("fautes", "Fautes"), chk("mot", "Mot du coach")),
           U().field("Mot du coach", ta), h("div", { class: "btns wrap" }, h("button", { class: "ghost", onclick: saveMot }, "Enregistrer le mot"),
             h("button", { onclick: async () => { if (ta.value.trim() !== (mot ? mot.body || "" : "")) await saveMot(); window.print(); } }, Icon("copy", 18), "Imprimer / Enregistrer en PDF")))),
+      attLog.length ? h("section", { class: "card noprint" }, h("h3", {}, "Détail des absences et retards (pour toi)"),
+        h("ul", {}, attLog.map(x => { const a = myAtt[x.id]; return h("li", {}, dd(x) + " : " + (a.status === "absent" ? "absent" : a.status === "blesse" ? "blessé" : "présent, " + a.late_min + " min de retard") + (a.note ? " — " + a.note : "")); }))) : null,
       h("article", { class: "paper" },
         h("header", { class: "bhead" }, opts.photo && p.photo ? h("img", { class: "pphoto", src: p.photo, alt: "" }) : logo,
           h("div", { class: "bmid" }, h("h1", {}, name), h("div", { class: "psub" }, [m.jersey_number != null ? "N° " + m.jersey_number : null, p.position, team && team.name, season && season.label].filter(Boolean).join(" · "))),
           opts.photo && p.photo ? logo : null),
         sec("Ma saison en chiffres", h("div", { class: "bkpis" }, tiles.map(([l, x]) => h("div", {}, h("b", {}, x), h("span", {}, l))))),
         M.win + M.loss ? h("p", { class: "psub" }, "Bilan de l'équipe quand " + p.first_name + " joue : " + M.win + " victoire" + (M.win > 1 ? "s" : "") + ", " + M.loss + " défaite" + (M.loss > 1 ? "s" : "") + ".") : null,
+        attTiles ? sec("Assiduité aux entraînements", h("div", { class: "bkpis" }, attTiles.map(([l, x]) => h("div", {}, h("b", {}, x), h("span", {}, l))))) : null,
         chart ? sec("Points match après match", chart) : null,
         M.nTr ? h("p", { class: "psub" }, "Adresse (matchs suivis en direct) : tirs " + (M.fg ?? "—") + " % · 3 pts " + (M.tp ?? "—") + " % · lancers francs " + (M.ftp ?? "—") + " %.") : null,
         opts.matchs && rows.length ? sec("Match par match", h("table", { class: "ptable" },
