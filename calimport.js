@@ -16,7 +16,8 @@
     const teams = await U().loadTeams(), evs = (await DB.live("events")).filter(e => e.kind === "match" && !e.deleted_at);
     for (const l of lots) {
       const cands = teams.filter(x => norm(x.team.name).includes(norm(l.team)) || norm(l.team).includes(norm(x.team.name)));
-      l.cands = cands.length ? cands : teams; l.tsId = (cands[0] || teams[0] || { ts: {} }).ts.id;
+      l.cands = cands.concat(teams.filter(x => !cands.includes(x)));
+      if (!l.tsId || !teams.some(x => x.ts.id === l.tsId)) l.tsId = (l.cands[0] || { ts: {} }).ts.id;
     }
     return { teams, evs };
   }
