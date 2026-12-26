@@ -624,3 +624,13 @@ body.fs #fsbtn { background:var(--green); color:var(--green-ink); border-color:v
 .att-det { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:0 0 10px 52px; }
 .att-det .att-note { flex:1 1 220px; min-width:180px; } .att-det .att-late { width:70px; text-align:center; }
 .att-det .att-lbl { display:flex; align-items:center; gap:8px; color:#9fb0a5; font-size:.95rem; }
+
+/* Olympic Shooting */
+.oltab { width:100%; border-collapse:collapse; font-size:.95rem; }
+.oltab th { color:var(--dim); font-weight:500; text-align:left; font-size:.8rem; padding:6px 6px; }
+.oltab td { padding:9px 6px; border-top:1px solid var(--line); vertical-align:middle; }
+.oltab .r, .oltab th.r { text-align:right; }
+.olarr { background:#ecf1ed; color:#0c110e; font-weight:700; border-radius:10px; padding:9px 18px; min-height:0; }
+.olrow { align-items:center; }
+.olin { background:var(--s3); border:1px solid var(--line2); border-radius:8px; padding:7px 4px; color:var(--text); font-size:1rem; font-weight:600; }
+.two > .card { margin:0; }

@@ -178,6 +178,7 @@
 
     const missionNodes = window.MissionUtil ? await MissionUtil.playerSection(p, v.tsId) : [];
     const statsNodes = window.StatsUtil ? await StatsUtil.playerSection(p, v.tsId, rerender) : [];
+    const olyNodes = window.Olympic ? await Olympic.playerNodes(p.id, v.tsId) : [];
     const photoIn = h("input", { type: "file", accept: "image/*", class: "hidden", onchange: async ev => {
       const f = ev.target.files[0]; if (!f) return; ev.target.value = "";
       try { const cur = await DB.get("players", p.id); cur.photo = await cropSquare(f); await DB.save("players", cur); rerender(); } catch (x) { U().toast("Cette photo n'est pas lisible."); }
@@ -213,6 +214,7 @@
 
       ...missionNodes,
       ...statsNodes,
+      ...olyNodes,
 
       h("div", { class: "row" }, h("h3", {}, "Observations (" + obsAll.length + ")"),
         h("button", { class: "small ghost", onclick: () => { st.nf = { tone: "plus", body: "", date: K().todayKey() }; rerender(); } }, Icon("plus", 16), "Observation libre")),

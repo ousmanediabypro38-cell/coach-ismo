@@ -125,9 +125,10 @@
       const saved = await DB.save("sessions", old ? { ...old, ...data } : { ...data, status: "prevue" });
       if (dupe) {
         const bl = (await DB.live("session_blocks")).filter(b => b.session_id === v.dupFrom).sort((a, b) => a.position - b.position);
-        for (const b of bl) {
+        for (const b of bl.filter(x => !x.olympic || !window.Olympic)) {
           const nb = { session_id: saved.id, position: b.position, exercise_id: b.exercise_id || null };
           BLOCK_FIELDS.forEach(f => { nb[f] = b[f] === undefined ? null : b[f]; });
+          if (b.olympic) nb.olympic = true;
           await DB.save("session_blocks", nb);
         }
       }
@@ -330,6 +331,7 @@
         h("div", { class: "body" },
           h("div", { class: "btitle" }, b.kind ? h("span", { class: "kind k-" + b.kind }, KINDS[b.kind]) : null, h("strong", {}, b.title)),
           part("Mise en place", b.setup), part("Déroulement", b.description), part("Axes techniques", b.coaching_points),
+          b.olympic ? h("div", { class: "btns wrap" }, h("button", { class: "small", onclick: () => window.Olympic && Olympic.openFromSession(s.id) }, "Ouvrir Olympic Shooting"), h("button", { class: "small ghost", onclick: async () => { await DB.remove("session_blocks", b); rerender(); } }, "Retirer de cette séance")) : null,
           part("Variantes", b.variants), b.systems ? h("p", { class: "sys" }, h("b", {}, "Systèmes : "), b.systems) : null, part("Matériel", b.material),
           teamLines(b.teams, PM).length ? h("p", { class: "tmline" }, h("b", {}, "Équipes de l'exo : "), teamLines(b.teams, PM).map(([i, ns]) => i + " : " + ns.join(", ")).join("  ·  ")) : null),
         h("div", { class: "dur" + (hasDur(b) ? "" : " none") }, hasDur(b) ? b.duration_min + " min" : "durée ?"),

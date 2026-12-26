@@ -51,6 +51,7 @@
     const attTiles = noted.length ? [["Séances suivies", noted.length], ["Présences", nPres], ["Retards", lates.length + (lates.length ? " (" + lates.reduce((t, x) => t + myAtt[x.id].late_min, 0) + " min)" : "")], ["Absences", nAbs], ["Blessé", nBle], ["Assiduité", rate + " %"]] : null;
     const dd = x => new Date(x.starts_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
     const attLog = noted.filter(x => myAtt[x.id].status !== "present" || myAtt[x.id].late_min > 0 || myAtt[x.id].note);
+    const olyNode = window.Olympic ? await Olympic.printNode(p.id, v.tsId) : null;
     const sec = (t, b) => h("div", { class: "psec" }, h("h3", {}, t), b);
     return [
       h("div", { class: "noprint" },
@@ -69,6 +70,7 @@
           opts.photo && p.photo ? logo : null),
         sec("Ma saison en chiffres", h("div", { class: "bkpis" }, tiles.map(([l, x]) => h("div", {}, h("b", {}, x), h("span", {}, l))))),
         M.win + M.loss ? h("p", { class: "psub" }, "Bilan de l'équipe quand " + p.first_name + " joue : " + M.win + " victoire" + (M.win > 1 ? "s" : "") + ", " + M.loss + " défaite" + (M.loss > 1 ? "s" : "") + ".") : null,
+        olyNode,
         attTiles ? sec("Assiduité aux entraînements", h("div", { class: "bkpis" }, attTiles.map(([l, x]) => h("div", {}, h("b", {}, x), h("span", {}, l))))) : null,
         chart ? sec("Points match après match", chart) : null,
         M.nTr ? h("p", { class: "psub" }, "Adresse (matchs suivis en direct) : tirs " + (M.fg ?? "—") + " % · 3 pts " + (M.tp ?? "—") + " % · lancers francs " + (M.ftp ?? "—") + " %.") : null,
