@@ -634,3 +634,9 @@ body.fs #fsbtn { background:var(--green); color:var(--green-ink); border-color:v
 .olrow { align-items:center; }
 .olin { background:var(--s3); border:1px solid var(--line2); border-radius:8px; padding:7px 4px; color:var(--text); font-size:1rem; font-weight:600; }
 .two > .card { margin:0; }
+
+/* v81 : boutons d'envoi privé (liens) */
+a.btnlink.small { min-height:38px; padding:6px 14px; font-size:.88rem; display:inline-flex; align-items:center; justify-content:center; }
+a.btnlink.small:not(.ghost) { background:var(--green); color:var(--green-ink); border-color:var(--green); }
+a.btnlink.small.ghost { background:transparent; color:var(--text); }
+details.card > summary { cursor:pointer; list-style:none; padding:4px 0; }

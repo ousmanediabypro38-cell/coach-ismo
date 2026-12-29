@@ -47,7 +47,7 @@
   async function data(s) {
     const [mem, pl, att] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("session_attendance")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
-    const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id]).map(m => P[m.player_id]).sort((a, b) => full(a).localeCompare(full(b)));
+    const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id] && m.squad !== "renfort").map(m => P[m.player_id]).sort((a, b) => full(a).localeCompare(full(b)));
     const mine = Object.fromEntries(att.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
     return { roster, mine, all: pl.filter(p => !p.deleted_at) };
   }
@@ -123,7 +123,7 @@
         } else {
           const v = ctl[i].value; if (v === "skip") continue;
           if (v === "create") pid = await newPlayer(r.nm);
-          else { pid = v.slice(2); const cur = await DB.get("players", pid); if (v[0] === "o") await DB.save("memberships", { player_id: pid, team_season_id: cfg.tsId, jersey_number: null });
+          else { pid = v.slice(2); const cur = await DB.get("players", pid); if (v[0] === "o" && !(await DB.live("memberships")).some(m => m.player_id === pid && m.team_season_id === cfg.tsId && !m.deleted_at)) await DB.save("memberships", { player_id: pid, team_season_id: cfg.tsId, jersey_number: null });
             if (cur && N.norm(r.nm) && !N.writings(cur).includes(N.norm(r.nm))) { await learn(cur, r.nm); learned++; } }
         }
         present.add(pid); await cfg.mark(pid, "present");

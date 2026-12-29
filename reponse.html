@@ -57,7 +57,9 @@ button:active { transform:scale(.98); }
   const fmtDate = iso => { const d = new Date(iso); const f = (o) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", ...o }).format(d); const j = f({ weekday: "long", day: "numeric", month: "long" }); return j.charAt(0).toUpperCase() + j.slice(1) + " à " + f({ hour: "2-digit", minute: "2-digit" }).replace(":", "h"); };
   const label = p => p.name + (poll.players.filter(x => x.name === p.name).length > 1 && p.initial ? " " + p.initial + "." : "");
 
-  function head() { return [el("h1", {}, SESSION ? "Entraînement · " + (poll.team || "") : (poll.team || "Match") + (poll.opponent ? " — " + poll.opponent : "")),
+  function head() {
+    if (!SESSION && poll.fiche) return [el("img", { src: poll.fiche, alt: "Convocation", style: "width:100%;height:auto;border-radius:12px;margin:16px 0 20px;display:block" })];
+    return [el("h1", {}, SESSION ? "Entraînement · " + (poll.team || "") : (poll.team || "Match") + (poll.opponent ? " — " + poll.opponent : "")),
     el("div", { class: "when" }, el("b", {}, fmtDate(poll.starts_at)), poll.venue ? poll.venue : "")]; }
 
   function pickPlayer() {
@@ -102,9 +104,12 @@ button:active { transform:scale(.98); }
   async function start() {
     if (!token) { show(el("h1", {}, "Lien incomplet"), el("div", { class: "err" }, "Demande le lien complet à ton coach.")); return; }
     try {
-      poll = await rpc(SESSION ? "spoll_get" : "poll_get", { p_token: token });
+      if (SESSION) poll = await rpc("spoll_get", { p_token: token });
+      else { try { poll = await rpc("poll_get2", { p_token: token }); } catch (x) { poll = await rpc("poll_get", { p_token: token }); } }
       if (!poll) { show(el("h1", {}, "Lien invalide"), el("div", { class: "err" }, "Ce lien n'est plus actif. Demande-en un nouveau à ton coach.")); return; }
       if (poll.closed) { closed(); return; }
+      const J = QS.get("j");                                   // lien personnel : le joueur est déjà reconnu
+      if (J && poll.players.some(p => p.id === J)) { if (me !== J) { me = J; LS.set(meKey, J); } }
       me && poll.players.some(p => p.id === me) ? askStatus() : pickPlayer();
     } catch (e) { show(el("h1", {}, "Pas de connexion"), el("div", { class: "err" }, "Impossible de charger la page. Vérifie ta connexion et recharge.")); }
   }

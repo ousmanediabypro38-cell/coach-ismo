@@ -62,7 +62,7 @@
   }
   async function playersFor(tsId, onlyIds) {
     const r = await rosterOf(tsId);
-    return r.filter(x => !onlyIds || onlyIds.includes(x.p.id)).map(x => ({ id: x.p.id, label: full(x.p), jersey: x.m.jersey_number }));
+    return r.filter(x => onlyIds ? onlyIds.includes(x.p.id) : x.m.squad !== "renfort").map(x => ({ id: x.p.id, label: full(x.p), jersey: x.m.jersey_number }));
   }
   // Séance : les joueurs présents (ou tout l'effectif si l'appel n'est pas fait)
   async function obsForSession(s, rerender) {

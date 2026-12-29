@@ -149,12 +149,13 @@
     const [mem, pl, att, ansAll] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("session_attendance"), DB.live("session_answers").catch(() => [])]);
     const ans = Object.fromEntries(ansAll.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
-    const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id])
+    const renf = new Set(mem.filter(m => m.team_season_id === s.team_season_id && m.squad === "renfort").map(m => m.player_id));
+    const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id] && m.squad !== "renfort")
       .map(m => ({ m, p: P[m.player_id] }))
       .sort((a, b) => (a.m.jersey_number ?? 999) - (b.m.jersey_number ?? 999) || (a.p.last_name || a.p.nom || "").localeCompare(b.p.last_name || b.p.nom || ""));
     const mine = Object.fromEntries(att.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
     const inRoster = new Set(roster.map(r => r.p.id));
-    const guests = Object.values(mine).filter(a => !inRoster.has(a.player_id) && P[a.player_id]).map(a => ({ m: null, p: P[a.player_id], guest: true }))
+    const guests = Object.values(mine).filter(a => !inRoster.has(a.player_id) && P[a.player_id]).map(a => ({ m: null, p: P[a.player_id], guest: true, renfort: renf.has(a.player_id) }))
       .sort((a, b) => nameOf(a.p).localeCompare(nameOf(b.p)));
     const set = async (p, patch, quiet) => {
       const cur = mine[p.id] || { id: await attId(s.id, p.id), session_id: s.id, player_id: p.id, status: "present", group_label: null };
@@ -164,19 +165,20 @@
       await DB.save("session_attendance", next); rerender();
       if (lastOne && !wasComplete && window.PresenceUtil && !quiet) setTimeout(() => window.PresenceUtil.confirm(s, rerender), 250);   // dernier joueur noté : fenêtre de confirmation
     };
-    return { roster, guests, mine, ans, P, set, all: [...roster, ...guests], status: p => (mine[p.id] ? mine[p.id].status : null) };
+    return { roster, guests, mine, ans, P, set, renf, all: [...roster, ...guests], status: p => (mine[p.id] ? mine[p.id].status : null) };
   }
 
   // Ajout d'un joueur qui n'est pas dans l'équipe (essai, autre club, joueur de passage)
   async function addGuest(s, d, rerender) {
     const pl = await DB.live("players"), inRoster = new Set(d.roster.map(r => r.p.id)), already = new Set(d.guests.map(g => g.p.id));
-    const others = pl.filter(p => !inRoster.has(p.id) && !already.has(p.id)).sort((a, b) => (b.guest ? 1 : 0) - (a.guest ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
-    const pick = h("select", {}, h("option", { value: "" }, "— choisir un joueur déjà connu —"),
-      others.map(p => h("option", { value: p.id }, nameOf(p) + (p.guest ? " (invité" + (p.guest_club ? ", " + p.guest_club : "") + ")" : ""))));
+    const renf = d.renf || new Set();
+    const others = pl.filter(p => !inRoster.has(p.id) && !already.has(p.id)).sort((a, b) => (renf.has(b.id) ? 1 : 0) - (renf.has(a.id) ? 1 : 0) || (b.guest ? 1 : 0) - (a.guest ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
+    const pick = h("select", {}, h("option", { value: "" }, "— renfort R3 ou joueur déjà connu —"),
+      others.map(p => h("option", { value: p.id }, nameOf(p) + (renf.has(p.id) ? " (renfort R3)" : "") + (p.guest ? " (invité" + (p.guest_club ? ", " + p.guest_club : "") + ")" : ""))));
     const fn = h("input", { placeholder: "Prénom" }), ln = h("input", { placeholder: "Nom (facultatif)" }), club = h("input", { placeholder: "Club d'origine (facultatif)" });
     const body = h("div", {}, h("p", { class: "sub" }, "Le joueur est ajouté à cette séance seulement. Il n'entre pas dans ton effectif."),
       U().field("Joueur déjà connu", pick), h("p", { class: "sub", style: "text-align:center" }, "ou nouveau joueur"), U().field("Prénom", fn), U().field("Nom", ln), U().field("Club d'origine", club));
-    window.Modal.open({ title: "Ajouter un joueur invité", body, actions: [{ label: "Annuler", close: true }, { label: "Ajouter", primary: true, close: true, onclick: async () => {
+    window.Modal.open({ title: "Ajouter un renfort ou un invité", body, actions: [{ label: "Annuler", close: true }, { label: "Ajouter", primary: true, close: true, onclick: async () => {
       let pid = pick.value;
       if (!pid) {
         if (!fn.value.trim() && !ln.value.trim()) { U().toast("Choisis un joueur ou écris un prénom."); return false; }
@@ -215,7 +217,7 @@
   async function attendanceSection(s, rerender) {
     if (!s.team_season_id) return h("p", { class: "sub" }, "Choisis une équipe pour la séance afin de faire l'appel.");
     const d = await attData(s, rerender), { roster, guests, mine, set, status, ans } = d;
-    const addBtn = h("button", { class: "small ghost", onclick: () => addGuest(s, d, rerender) }, Icon("plus", 16), "Joueur invité");
+    const addBtn = h("button", { class: "small ghost", onclick: () => addGuest(s, d, rerender) }, Icon("plus", 16), "Renfort R3 / invité");
     if (!roster.length && !guests.length) return h("div", {}, h("p", { class: "sub" }, "Aucun joueur dans l'effectif de cette équipe."), addBtn);
     const count = k => d.all.filter(r => status(r.p) === k).length;
     const noted = d.all.filter(r => status(r.p)).length;
@@ -234,7 +236,7 @@
     const rowOf = ({ m, p, guest }) => {
       const st = status(p), a = mine[p.id];
       return h("div", { class: "att-wrap" }, h("div", { class: "att-row" },
-        h("div", { class: "att-name" }, h("span", { class: "num" }, m && m.jersey_number != null ? String(m.jersey_number) : guest ? "+" : "–"), h("span", {}, nameOf(p), guest ? h("small", { class: "sub", style: "margin-left:6px" }, "invité" + (p.guest_club ? " · " + p.guest_club : "")) : null)),
+        h("div", { class: "att-name" }, h("span", { class: "num" }, m && m.jersey_number != null ? String(m.jersey_number) : guest ? "+" : "–"), h("span", {}, nameOf(p), guest ? h("small", { class: "sub", style: "margin-left:6px" }, (d.renf && d.renf.has(p.id) ? "renfort R3" : "invité") + (p.guest_club ? " · " + p.guest_club : "")) : null)),
         h("div", { class: "seg", role: "group", "aria-label": "Présence de " + nameOf(p) }, Object.entries(ATT).map(([k, l]) =>
           h("button", { type: "button", class: "segb " + k + (st === k ? " on" : ""), onclick: () => set(p, { status: k }) }, l)),
           guest ? h("button", { type: "button", class: "segb", "aria-label": "Retirer de la séance", onclick: async () => { await DB.remove("session_attendance", mine[p.id]); rerender(); } }, Icon("trash", 14)) : null),
@@ -253,7 +255,7 @@
           let n = 0; for (const r of roster) { const x = ans[r.p.id]; if (!x || mine[r.p.id] || x.answer === "peut_etre") continue;
             await DB.save("session_attendance", { id: await attId(s.id, r.p.id), session_id: s.id, player_id: r.p.id, status: x.answer === "absent" ? "absent" : "present", group_label: null, late_min: x.answer === "retard" ? (x.late_min || null) : null, note: x.note || null }); n++; }
           U().toast(n ? n + " réponse(s) reprise(s) dans l'appel." : "Rien à reprendre : l'appel est déjà noté pour ceux qui ont répondu."); rerender(); } }, Icon("check", 16), "Reprendre les réponses") : null),
-      h("div", { class: "att" }, roster.map(rowOf), guests.length ? h("p", { class: "sub", style: "margin:14px 0 2px" }, "Joueurs invités (hors effectif)") : null, guests.map(rowOf)));
+      h("div", { class: "att" }, roster.map(rowOf), guests.length ? h("p", { class: "sub", style: "margin:14px 0 2px" }, "Renforts et invités (hors effectif de base)") : null, guests.map(rowOf)));
   }
 
   // Tableau des équipes : uniquement les présents, pour répartir les joueurs en groupes.

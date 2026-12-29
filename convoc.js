@@ -125,6 +125,36 @@
     } catch (err) { U().toast("Export impossible sur cet appareil."); }
   }
 
+  // ---------- feuille publiée sur la page de réponse des joueurs ----------
+  let fontCache = null, pubTimer = null;
+  async function fontCss() {
+    if (fontCache) return fontCache;
+    const b64 = async f => { const r = await fetch(f); const a = new Uint8Array(await r.arrayBuffer()); let s = ""; for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode.apply(null, a.subarray(i, i + 8192)); return btoa(s); };
+    const [c7, c6, b5] = await Promise.all([b64("barlowc-700.woff2"), b64("barlowc-600.woff2"), b64("barlow-500.woff2")]);
+    const css = (fam, w, b) => "@font-face{font-family:'" + fam + "';font-weight:" + w + ";src:url(data:font/woff2;base64," + b + ") format('woff2');}";
+    return (fontCache = css("Barlow Condensed", 700, c7) + css("Barlow Condensed", 600, c6) + css("Barlow", 500, b5));
+  }
+  async function rasterize(svg, mime, q) {
+    const copy = svg.cloneNode(true); copy.setAttribute("xmlns", NS); const HH = +svg.dataset.h || 1414; copy.setAttribute("width", 1000); copy.setAttribute("height", HH);
+    copy.insertBefore(sv("style", {}, await fontCss()), copy.firstChild);
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: "image/svg+xml;charset=utf-8" }));
+    const img = new Image(); await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const cv = document.createElement("canvas"); cv.width = 1000; cv.height = HH; const g = cv.getContext("2d"); g.fillStyle = BG; g.fillRect(0, 0, 1000, HH); g.drawImage(img, 0, 0); URL.revokeObjectURL(url);
+    return cv.toDataURL(mime, q);
+  }
+  const hashStr = s => { let x = 5381; for (let i = 0; i < s.length; i++) x = ((x << 5) + x + s.charCodeAt(i)) | 0; return String(x >>> 0); };
+  // Met la feuille de convocation à jour sur la page de réponse (seulement si elle a changé)
+  async function publishFiche(id, svg, force) {
+    const hash = hashStr(new XMLSerializer().serializeToString(svg));
+    const cur = await DB.get("events", id); if (!cur || !cur.poll_token) return false;
+    if (!force && cur.poll_fiche && cur.convoc && cur.convoc.fiche_hash === hash) return true;
+    const img = await rasterize(svg, "image/jpeg", 0.82);
+    const c2 = await DB.get("events", id); if (!c2 || !c2.poll_token) return false;
+    c2.poll_fiche = img; c2.convoc = { ...(c2.convoc || {}), fiche_hash: hash, fiche_ts: new Date().toISOString() };
+    await DB.save("events", c2); return true;
+  }
+  const schedulePublish = (id, svg) => { clearTimeout(pubTimer); pubTimer = setTimeout(() => { publishFiche(id, svg).catch(() => {}); }, 1200); };
+
   // ---------- écran ----------
   async function view(v) {
     const e = await DB.get("events", v.id);
@@ -133,9 +163,12 @@
     const [teams, mem, pl, av, events] = await Promise.all([U().loadTeams(), DB.live("memberships"), DB.live("players"), DB.live("match_availability"), DB.live("events")]);
     const t = teams.find(x => x.ts.id === e.team_season_id);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
-    const roster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id]).map(m => ({ ...P[m.player_id], jersey: m.jersey_number }))
-      .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name));
     const mine = Object.fromEntries(av.filter(a => a.event_id === e.id).map(a => [a.player_id, a]));
+    const teamMem = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id] && !m.deleted_at);
+    const sortP = (a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name);
+    // effectif de base + renforts R3 que tu as ajoutés toi-même à cette convocation
+    const roster = teamMem.filter(m => m.squad !== "renfort" || (mine[m.player_id] && !mine[m.player_id].deleted_at)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number, renfort: m.squad === "renfort" })).sort(sortP);
+    const renOut = teamMem.filter(m => m.squad === "renfort" && !roster.some(r => r.id === m.player_id)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number, renfort: true })).sort(sortP);
     const venue = e.venue_id ? await DB.get("venues", e.venue_id) : null;
 
     // valeurs de départ : on reprend la dernière convocation de la même équipe
@@ -204,6 +237,7 @@
     cdata.myLogo = await LogoUtil.dataUrl(LogoUtil.teamLogoSrc(t ? t.team : null)).catch(() => null);
     const club = await LogoUtil.clubFor(e.opponent); cdata.oppLogo = club ? club.logo : null;
     const svg = visual(cdata, null, L.map(l => l.map(p => shortName(p, convoked))));
+    if (e.poll_token) schedulePublish(e.id, svg);
 
     const oppFile = h("input", { type: "file", accept: "image/*", class: "hidden", onchange: async ev => {
       const f = ev.target.files[0]; if (!f) return; ev.target.value = "";
@@ -221,19 +255,23 @@
       const cur = await DB.get("events", e.id); cur.poll_token = Array.from(b, x => x.toString(16).padStart(2, "0")).join(""); await DB.save("events", cur); rerender();
     };
     const shareLink = async () => {
-      const text = "Présence au match" + (e.opponent ? " contre " + e.opponent : "") + " : réponds ici (30 secondes)";
+      const text = "Convocation" + (e.opponent ? " contre " + e.opponent : "") + " : regarde la feuille et confirme ici";
       try { if (navigator.share) { await navigator.share({ text, url: pollUrl }); return; } } catch (x) { if (x && x.name === "AbortError") return; }
       try { await navigator.clipboard.writeText(text + "\n" + pollUrl); U().toast("Lien copié : colle-le dans ton groupe."); } catch (x) { U().toast("Copie impossible : " + pollUrl); }
     };
-    const linkCard = h("section", { class: "card" }, h("h3", { class: "tight" }, "Lien de réponse pour les joueurs"),
-      !pollUrl ? [h("p", { class: "sub" }, "Crée un lien à envoyer dans ton groupe. Chaque joueur choisit son prénom et répond « Je viens / Peut-être / Je ne viens pas ». Les réponses arrivent ici toutes seules (bouton Actualiser)."),
+    const ficheTs = e.convoc && e.convoc.fiche_ts ? new Date(e.convoc.fiche_ts) : null;
+    const linkCard = h("section", { class: "card" }, h("h3", { class: "tight" }, "Envoyer aux joueurs"),
+      !pollUrl ? [h("p", { class: "sub" }, "Crée le lien de réponse. Chaque joueur y voit la feuille de convocation ci-dessous et répond en un clic (« Je viens / Peut-être / Je ne viens pas »). Les réponses arrivent ici toutes seules."),
           h("div", { class: "btns wrap" }, h("button", { onclick: makeLink }, "Créer le lien"))]
         : [h("p", { class: "sub" }, e._dirty ? "Le lien sera actif dès que l'appli aura synchronisé (pastille verte en haut). Attends avant de l'envoyer." : "Lien prêt. Il se ferme tout seul 1 jour après le match."),
+          h("p", { class: "sub" }, e.poll_fiche ? "Feuille publiée sur la page de réponse" + (ficheTs ? " (mise à jour à " + K().hm(ficheTs.toISOString()) + ")" : "") + ". Elle se met à jour toute seule quand tu modifies la convocation." : "La feuille se publie dans quelques secondes sur la page de réponse."),
           h("input", { readonly: "true", value: pollUrl, onfocus: ev => ev.target.select() }),
           h("div", { class: "btns wrap" },
-            h("button", { onclick: shareLink }, Icon("upload", 16), "Envoyer le lien"),
+            h("button", { onclick: async () => { await publishFiche(e.id, svg, true).catch(() => {}); U().setView({ name: "convocSend", id: e.id }); } }, Icon("upload", 16), "Envoyer en privé aux convoqués"),
+            h("button", { class: "small", onclick: shareLink }, Icon("upload", 16), "Lien pour le groupe"),
+            h("button", { class: "small ghost", onclick: async () => { try { await publishFiche(e.id, svg, true); U().toast("Feuille mise à jour sur la page de réponse."); } catch (x) { U().toast("Mise à jour impossible."); } } }, "Mettre la feuille à jour"),
             h("button", { class: "small", onclick: async () => { if (window.AppSync) await window.AppSync(true); rerender(); } }, "Actualiser les réponses"),
-            h("button", { class: "small ghost danger", onclick: async () => { if (!confirm("Désactiver ce lien ? Les joueurs ne pourront plus répondre avec.")) return; const cur = await DB.get("events", e.id); cur.poll_token = null; await DB.save("events", cur); rerender(); } }, "Désactiver"))]);
+            h("button", { class: "small ghost danger", onclick: async () => { if (!confirm("Désactiver ce lien ? Les joueurs ne pourront plus répondre avec.")) return; const cur = await DB.get("events", e.id); cur.poll_token = null; cur.poll_fiche = null; await DB.save("events", cur); rerender(); } }, "Désactiver"))]);
 
     return [
       h("button", { class: "small ghost back", onclick: () => U().setView({ name: "event", id: e.id }) }, Icon("chevL", 18), "Fiche de la rencontre"),
@@ -248,11 +286,13 @@
         convoked.length > 12 ? h("p", { class: "sub", style: "color:#ef5b50" }, "Attention : une feuille de match accepte 12 joueurs au maximum, tu en as " + convoked.length + " de convoqués.") : null,
         roster.length ? roster.map(p => { const a = mine[p.id] && !mine[p.id].deleted_at ? mine[p.id] : null;
           return h("div", { class: "att-row sheet" },
-            h("div", { class: "att-name" }, h("span", { class: "num" }, p.jersey != null ? p.jersey : ""), h("span", {}, p.first_name + (p.last_name ? " " + p.last_name : "")), a && a.source === "lien" ? h("span", { class: "pill ok" }, "lien") : null, tableOf[p.id] ? h("span", { class: "pill warn" }, "Table : " + tableOf[p.id]) : null, p.position ? h("span", { class: "sub" }, p.position) : null),
+            h("div", { class: "att-name" }, h("span", { class: "num" }, p.jersey != null ? p.jersey : ""), h("span", {}, p.first_name + (p.last_name ? " " + p.last_name : "")), a && a.source === "lien" ? h("span", { class: "pill ok" }, "lien") : null, p.renfort ? h("span", { class: "pill warn" }, "R3") : null, tableOf[p.id] ? h("span", { class: "pill warn" }, "Table : " + tableOf[p.id]) : null, p.position ? h("span", { class: "sub" }, p.position) : null),
             h("div", { class: "btns" },
               a && (a.status === "peut_etre" || a.status === "present") ? h("button", { type: "button", class: "small " + (a.convoked ? "" : "ghost"), title: "Apparaît (ou non) dans les cases de la convocation", onclick: () => toggleConvoked(p) }, a.convoked ? "Convoqué ✓" : "Non convoqué") : null,
               h("div", { class: "seg" }, Object.entries(ST).map(([k, l]) => h("button", { type: "button", class: "segb " + (k === "absent" ? "absent" : "") + (a && a.status === k ? " on" : ""), onclick: () => setStatus(p, k) }, l)))));
         }) : h("p", { class: "sub" }, "Aucun joueur dans cette équipe."),
+        renOut.length ? (() => { const sel = h("select", {}, h("option", { value: "" }, "— ajouter un renfort R3 à la convocation —"), renOut.map(x => h("option", { value: x.id }, x.first_name + (x.last_name ? " " + x.last_name : ""))));
+          return h("div", { class: "btns wrap" }, sel, h("button", { type: "button", class: "small", onclick: () => { const x = renOut.find(r => r.id === sel.value); if (x) setStatus(x, "present"); else U().toast("Choisis un renfort."); } }, Icon("plus", 16), "Ajouter")); })() : null,
         h("h3", {}, "Coller la liste des présents"), ta,
         h("div", { class: "btns wrap" }, h("button", { class: "small", onclick: () => { const names = paste.text.trim(); window.PresenceUtil.byList(window.PresenceUtil.matchCfg(e), rerender, names); paste.text = ""; } }, "Vérifier et marquer présents"),
           h("button", { class: "small ghost", onclick: () => window.PresenceUtil.confirm(window.PresenceUtil.matchCfg(e), rerender) }, Icon("check", 16), "Valider les présences"),

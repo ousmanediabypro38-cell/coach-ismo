@@ -108,7 +108,7 @@
   const fullName = p => [p.first_name, p.last_name].filter(Boolean).join(" ");
 
   // ---------- écrans ----------
-  const TAB = { accueil: "accueil", ffbbNew: "accueil", calImport: "cal", scores: "scores", routines: "teams", missions: "cal", boxEntry: "cal", matchBilan: "cal", playerSeason: "teams", sessionPrint: "carnet", missionBank: "teams", missionSuivi: "teams", routine: "teams", routineEdit: "teams", home: "teams", team: "teams", teamForm: "teams", playerForm: "teams", cal: "cal", event: "cal", eventForm: "cal", import: "cal", conflicts: "conflicts", carnet: "carnet", session: "carnet", sessionForm: "carnet", library: "carnet", exerciseForm: "carnet", importJson: "carnet", venues: "cal", venue: "cal", venueForm: "cal", oussou: "oussou", note: "oussou", noteForm: "oussou", match: "cal", playtime: "cal", player: "teams", playerPdf: "teams", playbook: "playbook", playEntry: "playbook", playForm: "playbook", playDiagram: "playbook", convoc: "cal", teamLogo: "teams", claudePrep: "accueil", formations: "formation", formation: "formation", formationForm: "formation", formationItem: "formation", formationVideo: "formation", matchTodo: "cal", formationProtocol: "formation", teamStats: "teams", compFormat: "teams", olympic: "olympic", olympicLive: "olympic", olympicRank: "olympic", olympicSession: "olympic" };
+  const TAB = { accueil: "accueil", ffbbNew: "accueil", calImport: "cal", scores: "scores", routines: "teams", missions: "cal", boxEntry: "cal", matchBilan: "cal", playerSeason: "teams", sessionPrint: "carnet", missionBank: "teams", missionSuivi: "teams", routine: "teams", routineEdit: "teams", home: "teams", team: "teams", teamForm: "teams", playerForm: "teams", cal: "cal", event: "cal", eventForm: "cal", import: "cal", conflicts: "conflicts", carnet: "carnet", session: "carnet", sessionForm: "carnet", library: "carnet", exerciseForm: "carnet", importJson: "carnet", venues: "cal", venue: "cal", venueForm: "cal", oussou: "oussou", note: "oussou", noteForm: "oussou", match: "cal", playtime: "cal", player: "teams", playerPdf: "teams", playbook: "playbook", playEntry: "playbook", playForm: "playbook", playDiagram: "playbook", convoc: "cal", convocSend: "cal", teamLogo: "teams", claudePrep: "accueil", formations: "formation", formation: "formation", formationForm: "formation", formationItem: "formation", formationVideo: "formation", matchTodo: "cal", formationProtocol: "formation", teamStats: "teams", compFormat: "teams", olympic: "olympic", olympicLive: "olympic", olympicRank: "olympic", olympicSession: "olympic" };
   function empty(icon, title, text, action) { return h("div", { class: "empty" }, Icon(icon, 34), h("strong", {}, title), h("p", {}, text), action || null); }
   const app = () => $("app");
   // Même écran redessiné (bouton, présence, case cochée…) : on garde la position de défilement. Autre écran : retour en haut.
@@ -263,13 +263,20 @@
           await DB.remove("team_seasons", ts); setView({ name: "home" });
         } }, "Supprimer l'équipe")),
       window.Comp ? await Comp.section(ts, team, () => render()) : window.Standings ? await Standings.card(ts, team, () => render()) : standingsCard(ts),
-      h("h3", {}, "Effectif (" + roster.length + ")"),
-      roster.length ? roster.map(({ m, p }) => h("button", { class: "item btnitem", onclick: () => setView({ name: "player", tsId, mId: m.id }) },
-        window.SuiviUtil ? SuiviUtil.avatar(p, "sm") : null,
-        h("div", { style: "flex:1" }, h("strong", {}, (m.jersey_number != null ? "#" + m.jersey_number + " " : "") + fullName(p)),
-          h("div", { class: "sub" }, [p.position, p.birth_year].filter(Boolean).join(" · "))),
-        Icon("chevR", 18)))
-        : empty("users", "Aucun joueur dans cette équipe", "Ajoute un joueur ou importe un fichier CSV avec ton effectif.", null),
+      (() => {
+        const rowOf = ({ m, p }) => h("button", { class: "item btnitem", onclick: () => setView({ name: "player", tsId, mId: m.id }) },
+          window.SuiviUtil ? SuiviUtil.avatar(p, "sm") : null,
+          h("div", { style: "flex:1" }, h("strong", {}, (m.jersey_number != null ? "#" + m.jersey_number + " " : "") + fullName(p), m.squad === "renfort" ? h("span", { class: "pill warn", style: "margin-left:8px" }, "R3") : null),
+            h("div", { class: "sub" }, [p.position, p.birth_year, p.phone || "numéro à ajouter"].filter(Boolean).join(" · "))),
+          Icon("chevR", 18));
+        const base = roster.filter(x => x.m.squad !== "renfort"), ren = roster.filter(x => x.m.squad === "renfort");
+        return [h("h3", {}, "Effectif de base (" + base.length + ")"),
+          base.length ? base.map(rowOf) : (ren.length ? h("p", { class: "sub" }, "Aucun joueur dans l'effectif de base.") : empty("users", "Aucun joueur dans cette équipe", "Ajoute un joueur ou importe un fichier CSV avec ton effectif.", null)),
+          ren.length ? h("details", { class: "card", open: window.__renOpen ? "" : null, ontoggle: ev => { window.__renOpen = ev.target.open; } },
+            h("summary", {}, h("strong", {}, "Renforts R3 (" + ren.length + ")")),
+            h("p", { class: "sub" }, "Ils ne sont pas dans l'appel des entraînements ni dans la convocation, sauf si tu les ajoutes toi-même."),
+            ren.map(rowOf)) : null];
+      })(),
     ];
   }
 
@@ -281,6 +288,8 @@
     const year = h("input", { type: "number", min: 1950, max: nowYear, placeholder: "année seulement", value: p && p.birth_year ? p.birth_year : "" });
     const pos = h("input", { placeholder: "ex. P.2/3", value: p && p.position ? p.position : "" });
     const num = h("input", { type: "number", min: 0, max: 99, value: m && m.jersey_number != null ? m.jersey_number : "" });
+    const phone = h("input", { type: "tel", placeholder: "ex. 06 12 34 56 78", value: p && p.phone ? p.phone : "" });
+    const squad = h("select", {}, h("option", { value: "base" }, "Effectif de base"), h("option", { value: "renfort", selected: m && m.squad === "renfort" }, "Renfort (R3…) : jamais proposé, je l'ajoute moi-même"));
     const back = () => setView({ name: "team", id: tsId });
     let aliases = window.Names ? Names.aliasesOf(p) : [];
     const chips = h("div", {}), aIn = h("input", { placeholder: "Ajouter un surnom…" });
@@ -292,14 +301,15 @@
       e.preventDefault();
       if (aIn.value.trim()) addAlias();
       const C = window.Names ? Names.cap : (x => x);
-      const data = { first_name: C(first.value), last_name: C(last.value) || null, aliases, birth_year: year.value ? +year.value : null, position: pos.value.trim() || null };
+      const data = { first_name: C(first.value), last_name: C(last.value) || null, aliases, birth_year: year.value ? +year.value : null, position: pos.value.trim() || null, phone: phone.value.trim() || null };
       const pl = await DB.save("players", p ? { ...p, ...data } : data);
       const jersey = num.value === "" ? null : +num.value;
-      await DB.save("memberships", m ? { ...m, jersey_number: jersey } : { player_id: pl.id, team_season_id: tsId, jersey_number: jersey });
+      const sq = squad.value === "renfort" ? "renfort" : null;
+      await DB.save("memberships", m ? { ...m, jersey_number: jersey, squad: sq } : { player_id: pl.id, team_season_id: tsId, jersey_number: jersey, squad: sq });
       back();
     } },
       h("h2", {}, p ? "Modifier le joueur" : "Nouveau joueur"),
-      field("Prénom", first), field("Nom", last), h("div", { class: "field" }, h("label", {}, "Surnoms et autres écritures ", h("span", { class: "sub" }, "(reconnus à l'appel)")), chips, h("div", { class: "aliasadd" }, aIn, h("button", { type: "button", class: "ghost", onclick: addAlias }, "Ajouter"))), field("Année de naissance", year), field("Poste", pos), field("Numéro de maillot", num),
+      field("Prénom", first), field("Nom", last), h("div", { class: "field" }, h("label", {}, "Surnoms et autres écritures ", h("span", { class: "sub" }, "(reconnus à l'appel)")), chips, h("div", { class: "aliasadd" }, aIn, h("button", { type: "button", class: "ghost", onclick: addAlias }, "Ajouter"))), field("Année de naissance", year), field("Poste", pos), field("Numéro de maillot", num), field("Téléphone (pour les messages privés)", phone), field("Dans l'équipe", squad),
       h("button", { type: "submit" }, "Enregistrer"),
       h("button", { type: "button", class: "ghost", onclick: back }, "Annuler"),
       m ? h("button", { type: "button", class: "ghost danger", onclick: async () => {
