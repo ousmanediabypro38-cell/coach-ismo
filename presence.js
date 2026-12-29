@@ -35,8 +35,9 @@
   const matchCfg = e => ({ kind: "match", tsId: e.team_season_id, async data() {
     const [mem, pl, av] = await Promise.all([DB.live("memberships"), DB.live("players"), DB.live("match_availability")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
-    const roster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id]).map(m => P[m.player_id]).sort((a, b) => full(a).localeCompare(full(b)));
     const mine = Object.fromEntries(av.filter(a => a.event_id === e.id && !a.deleted_at).map(a => [a.player_id, a]));
+    // effectif de base + renforts R3 que le coach a lui-même ajoutés à cette convocation
+    const roster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id] && !m.deleted_at && (m.squad !== "renfort" || mine[m.player_id])).map(m => P[m.player_id]).sort((a, b) => full(a).localeCompare(full(b)));
     return { roster, mine, all: pl.filter(p => !p.deleted_at) };
   }, async mark(pid, status) {
     const id = await sha("avail:" + e.id + ":" + pid), old = await DB.get("match_availability", id);

@@ -186,7 +186,7 @@
       const id = await sha("avail:" + e.id + ":" + p.id), old = mine[p.id];
       if (old && !old.deleted_at && old.status === status) { await DB.remove("match_availability", old); rerender(); return; }
       const row = { id, event_id: e.id, player_id: p.id, status, convoked: status === "present", source: "coach", answered_at: new Date().toISOString(), deleted_at: null };
-      const lastOne = roster.filter(p => !mine[p.id] || mine[p.id].deleted_at).length === 1 && (!old || old.deleted_at);
+      const lastOne = roster.some(r => r.id === p.id) && roster.filter(p => !mine[p.id] || mine[p.id].deleted_at).length === 1 && (!old || old.deleted_at);
       await DB.save("match_availability", old ? { ...old, ...row } : row); rerender();
       if (lastOne && window.PresenceUtil) setTimeout(() => window.PresenceUtil.confirm(window.PresenceUtil.matchCfg(e), rerender), 250);   // dernier joueur noté : fenêtre de confirmation
     };

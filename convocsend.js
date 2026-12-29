@@ -62,7 +62,8 @@
     const timeTxt = K().hm(e.starts_at).replace(":", "h"), dayTxt = K().dayFmt.format(d);
     const loc = e.home_away === "exterieur" ? "à l'extérieur" : "à domicile";
     const urlFor = p => new URL("reponse.html?t=" + e.poll_token + "&j=" + p.id, location.href).href;
-    const msg = p => "Salut " + p.first_name + ", tu es convoqué " + dayTxt + " à " + timeTxt + (e.opponent ? " contre " + e.opponent : "") + ", " + loc + "." + (C.meetup ? " Rendez-vous à " + C.meetup.replace(":", "h") + "." : "") + "\n\nConfirme ici en un clic : " + urlFor(p) + "\n\nCoach Ismo";
+    const meet = C.meetup || K().hm(new Date(d.getTime() - 3600e3).toISOString());
+    const msg = p => "Salut " + p.first_name + ", tu es convoqué " + dayTxt + " à " + timeTxt + (e.opponent ? " contre " + e.opponent : "") + ", " + loc + "." + (meet ? " Rendez-vous à " + meet.replace(":", "h") + "." : "") + "\n\nConfirme ici en un clic : " + urlFor(p) + "\n\nCoach Ismo";
     const remind = p => "Salut " + p.first_name + ", je n'ai pas ta réponse pour " + dayTxt + (e.opponent ? " contre " + e.opponent : "") + ". Tu viens ? Confirme ici : " + urlFor(p) + "\n\nCoach Ismo";
     const wa = (p, text) => "https://wa.me/" + digits(p.phone) + "?text=" + encodeURIComponent(text);
     const sms = (p, text) => "sms:+" + digits(p.phone) + "?body=" + encodeURIComponent(text);
