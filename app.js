@@ -105,6 +105,8 @@
     return m.filter(x => x.team_season_id === tsId && P[x.player_id]).map(x => ({ m: x, p: P[x.player_id] }))
       .sort((a, b) => (a.m.jersey_number ?? 999) - (b.m.jersey_number ?? 999) || a.p.first_name.localeCompare(b.p.first_name));
   }
+  // Mode mémorial : le joueur reste dans l'appli (profil, stats, historique) mais n'est plus proposé après sa date.
+  window.Memorial = { gone: (p, iso) => !!(p && p.memorial && (!p.memorial_on || String(iso || "9999").slice(0, 10) >= p.memorial_on)) };
   const fullName = p => [p.first_name, p.last_name].filter(Boolean).join(" ");
 
   // ---------- écrans ----------
@@ -169,7 +171,8 @@
 
   async function homeView() {
     const list = await loadTeams();
-    const [mem, evs] = await Promise.all([DB.live("memberships"), DB.live("events")]);
+    const [mem0, evs, pl0] = await Promise.all([DB.live("memberships"), DB.live("events"), DB.live("players")]);
+    const gone0 = new Set(pl0.filter(p => p.memorial).map(p => p.id)), mem = mem0.filter(m => !gone0.has(m.player_id));
     const nowIso = new Date().toISOString(), fr = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
     const info = x => {
       const n = mem.filter(m => m.team_season_id === x.ts.id).length;
@@ -267,15 +270,18 @@
         const rowOf = ({ m, p }) => h("button", { class: "item btnitem", onclick: () => setView({ name: "player", tsId, mId: m.id }) },
           window.SuiviUtil ? SuiviUtil.avatar(p, "sm") : null,
           h("div", { style: "flex:1" }, h("strong", {}, (m.jersey_number != null ? "#" + m.jersey_number + " " : "") + fullName(p), m.squad === "renfort" ? h("span", { class: "pill warn", style: "margin-left:8px" }, "R3") : null),
-            h("div", { class: "sub" }, [p.position, p.birth_year, p.phone || "numéro à ajouter"].filter(Boolean).join(" · "))),
+            h("div", { class: "sub" }, p.memorial ? "À jamais dans l'équipe" : [p.position, p.birth_year, p.phone || "numéro à ajouter"].filter(Boolean).join(" · "))),
           Icon("chevR", 18));
-        const base = roster.filter(x => x.m.squad !== "renfort"), ren = roster.filter(x => x.m.squad === "renfort");
+        const mem = roster.filter(x => x.p.memorial), base = roster.filter(x => !x.p.memorial && x.m.squad !== "renfort"), ren = roster.filter(x => !x.p.memorial && x.m.squad === "renfort");
         return [h("h3", {}, "Effectif de base (" + base.length + ")"),
           base.length ? base.map(rowOf) : (ren.length ? h("p", { class: "sub" }, "Aucun joueur dans l'effectif de base.") : empty("users", "Aucun joueur dans cette équipe", "Ajoute un joueur ou importe un fichier CSV avec ton effectif.", null)),
           ren.length ? h("details", { class: "card", open: window.__renOpen ? "" : null, ontoggle: ev => { window.__renOpen = ev.target.open; } },
             h("summary", {}, h("strong", {}, "Renforts R3 (" + ren.length + ")")),
             h("p", { class: "sub" }, "Ils ne sont pas dans l'appel des entraînements ni dans la convocation, sauf si tu les ajoutes toi-même."),
-            ren.map(rowOf)) : null];
+            ren.map(rowOf)) : null,
+          mem.length ? h("section", { class: "card memorial" }, h("h3", { class: "tight" }, "✦ En mémoire"),
+            h("p", { class: "sub" }, "Ils restent dans l'appli avec leurs statistiques, mais ne sont plus proposés dans les appels, les convocations ni les liens de réponse."),
+            mem.map(rowOf)) : null];
       })(),
     ];
   }
@@ -290,6 +296,8 @@
     const num = h("input", { type: "number", min: 0, max: 99, value: m && m.jersey_number != null ? m.jersey_number : "" });
     const phone = h("input", { type: "tel", placeholder: "ex. 06 12 34 56 78", value: p && p.phone ? p.phone : "" });
     const squad = h("select", {}, h("option", { value: "base" }, "Effectif de base"), h("option", { value: "renfort", selected: m && m.squad === "renfort" }, "Renfort (R3…) : jamais proposé, je l'ajoute moi-même"));
+    const memo = h("select", {}, h("option", { value: "" }, "Joueur actif"), h("option", { value: "1", selected: !!(p && p.memorial) }, "En mémoire (n'est plus proposé nulle part)"));
+    const memoOn = h("input", { type: "date", value: p && p.memorial_on ? p.memorial_on : "" });
     const back = () => setView({ name: "team", id: tsId });
     let aliases = window.Names ? Names.aliasesOf(p) : [];
     const chips = h("div", {}), aIn = h("input", { placeholder: "Ajouter un surnom…" });
@@ -301,7 +309,7 @@
       e.preventDefault();
       if (aIn.value.trim()) addAlias();
       const C = window.Names ? Names.cap : (x => x);
-      const data = { first_name: C(first.value), last_name: C(last.value) || null, aliases, birth_year: year.value ? +year.value : null, position: pos.value.trim() || null, phone: phone.value.trim() || null };
+      const data = { first_name: C(first.value), last_name: C(last.value) || null, aliases, birth_year: year.value ? +year.value : null, position: pos.value.trim() || null, phone: phone.value.trim() || null, memorial: memo.value === "1", memorial_on: memo.value === "1" ? (memoOn.value || new Date().toISOString().slice(0, 10)) : null };
       const pl = await DB.save("players", p ? { ...p, ...data } : data);
       const jersey = num.value === "" ? null : +num.value;
       const sq = squad.value === "renfort" ? "renfort" : null;
@@ -309,7 +317,7 @@
       back();
     } },
       h("h2", {}, p ? "Modifier le joueur" : "Nouveau joueur"),
-      field("Prénom", first), field("Nom", last), h("div", { class: "field" }, h("label", {}, "Surnoms et autres écritures ", h("span", { class: "sub" }, "(reconnus à l'appel)")), chips, h("div", { class: "aliasadd" }, aIn, h("button", { type: "button", class: "ghost", onclick: addAlias }, "Ajouter"))), field("Année de naissance", year), field("Poste", pos), field("Numéro de maillot", num), field("Téléphone (pour les messages privés)", phone), field("Dans l'équipe", squad),
+      field("Prénom", first), field("Nom", last), h("div", { class: "field" }, h("label", {}, "Surnoms et autres écritures ", h("span", { class: "sub" }, "(reconnus à l'appel)")), chips, h("div", { class: "aliasadd" }, aIn, h("button", { type: "button", class: "ghost", onclick: addAlias }, "Ajouter"))), field("Année de naissance", year), field("Poste", pos), field("Numéro de maillot", num), field("Téléphone (pour les messages privés)", phone), field("Dans l'équipe", squad), field("Statut du joueur", memo), field("À partir du (mémorial)", memoOn),
       h("button", { type: "submit" }, "Enregistrer"),
       h("button", { type: "button", class: "ghost", onclick: back }, "Annuler"),
       m ? h("button", { type: "button", class: "ghost danger", onclick: async () => {

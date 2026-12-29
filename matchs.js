@@ -27,7 +27,7 @@
   async function roster(e) {
     const [mem, pl] = await Promise.all([DB.live("memberships"), DB.live("players")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
-    return mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id])
+    return mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id] && !window.Memorial.gone(P[m.player_id], e.starts_at))
       .map(m => ({ ...P[m.player_id], jersey: e.jerseys && e.jerseys[m.player_id] != null ? e.jerseys[m.player_id] : m.jersey_number }))
       .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name));
   }

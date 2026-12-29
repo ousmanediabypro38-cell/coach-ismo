@@ -167,8 +167,8 @@
     const teamMem = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id] && !m.deleted_at);
     const sortP = (a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name);
     // effectif de base + renforts R3 que tu as ajoutés toi-même à cette convocation
-    const roster = teamMem.filter(m => m.squad !== "renfort" || (mine[m.player_id] && !mine[m.player_id].deleted_at)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number, renfort: m.squad === "renfort" })).sort(sortP);
-    const renOut = teamMem.filter(m => m.squad === "renfort" && !roster.some(r => r.id === m.player_id)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number, renfort: true })).sort(sortP);
+    const roster = teamMem.filter(m => !window.Memorial.gone(P[m.player_id], e.starts_at) || (mine[m.player_id] && !mine[m.player_id].deleted_at)).filter(m => m.squad !== "renfort" || (mine[m.player_id] && !mine[m.player_id].deleted_at)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number, renfort: m.squad === "renfort" })).sort(sortP);
+    const renOut = teamMem.filter(m => m.squad === "renfort" && !window.Memorial.gone(P[m.player_id], e.starts_at) && !roster.some(r => r.id === m.player_id)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number, renfort: true })).sort(sortP);
     const venue = e.venue_id ? await DB.get("venues", e.venue_id) : null;
 
     // valeurs de départ : on reprend la dernière convocation de la même équipe
@@ -194,6 +194,8 @@
     const cnt = s => roster.filter(p => mine[p.id] && !mine[p.id].deleted_at && mine[p.id].status === s).length;
     const noAnswer = roster.filter(p => !mine[p.id] || mine[p.id].deleted_at);
     const convoked = roster.filter(p => mine[p.id] && !mine[p.id].deleted_at && mine[p.id].convoked);
+    // la page de réponse ne propose que les convoqués : on garde leur liste, même si l'un d'eux répond « absent »
+    if (e.poll_token) { const cs = (e.convoc && e.convoc.sel) || [], add = convoked.map(p => p.id).filter(id => !cs.includes(id)); if (add.length) await saveC({ sel: [...cs, ...add] }); }
 
     const ta = h("textarea", { rows: 3, placeholder: "Colle ici les prénoms de ceux qui ont voté « présent » (un par ligne ou séparés par des virgules)" }, paste.text);
     ta.addEventListener("input", () => { paste.text = ta.value; });

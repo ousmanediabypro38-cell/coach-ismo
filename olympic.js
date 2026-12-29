@@ -30,7 +30,7 @@
   async function playersOf(tsId) {
     const [mem, pl] = await Promise.all([DB.live("memberships"), DB.live("players")]);
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
-    return mem.filter(m => m.team_season_id === tsId && P[m.player_id] && !P[m.player_id].guest && m.squad !== "renfort").map(m => P[m.player_id])
+    return mem.filter(m => m.team_season_id === tsId && P[m.player_id] && !P[m.player_id].guest && m.squad !== "renfort" && !window.Memorial.gone(P[m.player_id])).map(m => P[m.player_id])
       .sort((a, b) => a.first_name.localeCompare(b.first_name));
   }
   const enabledTeams = async () => (await U().loadTeams()).filter(x => x.ts.olympic_auto);

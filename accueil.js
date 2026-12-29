@@ -36,7 +36,7 @@
     if (nextMatch) {
       const mine = av.filter(a => a.event_id === nextMatch.id);
       const cnt = s => mine.filter(a => a.status === s).length;
-      let roster = 0; try { roster = (await DB.live("memberships")).filter(m => m.team_season_id === nextMatch.team_season_id).length; } catch (e) {}
+      let roster = 0; try { const gone = new Set((await DB.live("players")).filter(p => p.memorial).map(p => p.id)); roster = (await DB.live("memberships")).filter(m => m.team_season_id === nextMatch.team_season_id && !gone.has(m.player_id)).length; } catch (e) {}
       const noAns = Math.max(0, roster - mine.length);
       const dt = new Date(nextMatch.starts_at), days = Math.round((new Date(K().dkey(nextMatch.starts_at) + "T00:00:00").getTime() - startToday) / DAY);
       const when = days <= 0 ? "Aujourd'hui" : days === 1 ? "Demain" : "Dans " + days + " jours";
@@ -92,7 +92,7 @@
       ),
       ),
       window.Backup ? await Backup.card(rerender) : null,
-      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 81"),
+      h("p", { class: "sub", style: "text-align:center;margin-top:18px" }, "COACH ISMO · version 82"),
     ];
   }
   Object.assign(window.Views, { accueil: view });

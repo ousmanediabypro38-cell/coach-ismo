@@ -154,6 +154,7 @@
       .map(m => ({ m, p: P[m.player_id] }))
       .sort((a, b) => (a.m.jersey_number ?? 999) - (b.m.jersey_number ?? 999) || (a.p.last_name || a.p.nom || "").localeCompare(b.p.last_name || b.p.nom || ""));
     const mine = Object.fromEntries(att.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
+    for (let i = roster.length - 1; i >= 0; i--) if (window.Memorial.gone(roster[i].p, s.starts_at) && !mine[roster[i].p.id]) roster.splice(i, 1);
     const inRoster = new Set(roster.map(r => r.p.id));
     const guests = Object.values(mine).filter(a => !inRoster.has(a.player_id) && P[a.player_id]).map(a => ({ m: null, p: P[a.player_id], guest: true, renfort: renf.has(a.player_id) }))
       .sort((a, b) => nameOf(a.p).localeCompare(nameOf(b.p)));
@@ -172,7 +173,7 @@
   async function addGuest(s, d, rerender) {
     const pl = await DB.live("players"), inRoster = new Set(d.roster.map(r => r.p.id)), already = new Set(d.guests.map(g => g.p.id));
     const renf = d.renf || new Set();
-    const others = pl.filter(p => !inRoster.has(p.id) && !already.has(p.id)).sort((a, b) => (renf.has(b.id) ? 1 : 0) - (renf.has(a.id) ? 1 : 0) || (b.guest ? 1 : 0) - (a.guest ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
+    const others = pl.filter(p => !inRoster.has(p.id) && !already.has(p.id) && !window.Memorial.gone(p, s.starts_at)).sort((a, b) => (renf.has(b.id) ? 1 : 0) - (renf.has(a.id) ? 1 : 0) || (b.guest ? 1 : 0) - (a.guest ? 1 : 0) || nameOf(a).localeCompare(nameOf(b)));
     const pick = h("select", {}, h("option", { value: "" }, "— renfort R3 ou joueur déjà connu —"),
       others.map(p => h("option", { value: p.id }, nameOf(p) + (renf.has(p.id) ? " (renfort R3)" : "") + (p.guest ? " (invité" + (p.guest_club ? ", " + p.guest_club : "") + ")" : ""))));
     const fn = h("input", { placeholder: "Prénom" }), ln = h("input", { placeholder: "Nom (facultatif)" }), club = h("input", { placeholder: "Club d'origine (facultatif)" });

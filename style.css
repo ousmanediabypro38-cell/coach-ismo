@@ -640,3 +640,7 @@ a.btnlink.small { min-height:38px; padding:6px 14px; font-size:.88rem; display:i
 a.btnlink.small:not(.ghost) { background:var(--green); color:var(--green-ink); border-color:var(--green); }
 a.btnlink.small.ghost { background:transparent; color:var(--text); }
 details.card > summary { cursor:pointer; list-style:none; padding:4px 0; }
+
+/* v82 : mode mémorial */
+.card.memorial { border-color:var(--line2); background:linear-gradient(180deg,var(--s1),var(--s0)); }
+.card.memorial h3 { color:var(--text); letter-spacing:.02em; }

@@ -15,6 +15,7 @@
     const fullRoster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id]).map(m => ({ ...P[m.player_id], jersey: e.jerseys && e.jerseys[m.player_id] != null ? e.jerseys[m.player_id] : m.jersey_number }))
       .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || a.first_name.localeCompare(b.first_name));
     const mine = Object.fromEntries(boxes.filter(b => b.event_id === e.id && !b.deleted_at).map(b => [b.player_id, b]));
+    for (let i = fullRoster.length - 1; i >= 0; i--) if (window.Memorial.gone(fullRoster[i], e.starts_at) && !mine[fullRoster[i].id]) fullRoster.splice(i, 1);
     // Seuls les joueurs sélectionnés apparaissent : convoqués (présences), sinon groupe du match, sinon tout l'effectif. Ceux déjà saisis restent affichés.
     const convoked = new Set(av.filter(a => a.event_id === e.id && !a.deleted_at && a.convoked).map(a => a.player_id));
     const picked = convoked.size ? convoked : new Set(e.squad || []);

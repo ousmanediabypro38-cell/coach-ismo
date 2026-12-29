@@ -64,7 +64,7 @@
     const rerender = () => U().setView({ name: "missions", id: e.id });
     const [teams, mem, pl, av, all, bank, acts, events] = await Promise.all([U().loadTeams(), live("memberships"), live("players"), live("match_availability"), live("match_missions"), live("mission_bank"), live("match_actions"), live("events")]);
     const t = teams.find(x => x.ts.id === e.team_season_id), P = Object.fromEntries(pl.map(p => [p.id, p]));
-    const roster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id]).map(m => ({ ...P[m.player_id], jersey: m.jersey_number }))
+    const roster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id] && !window.Memorial.gone(P[m.player_id], e.starts_at)).map(m => ({ ...P[m.player_id], jersey: m.jersey_number }))
       .sort((a, b) => (a.jersey ?? 999) - (b.jersey ?? 999) || (a.first_name || "").localeCompare(b.first_name || ""));
     const av2 = av.filter(a => a.event_id === e.id && !a.deleted_at), conv = new Set(av2.filter(a => a.convoked).map(a => a.player_id));
     const mine = all.filter(m => m.event_id === e.id).sort((a, b) => (a.position || 0) - (b.position || 0));

@@ -38,7 +38,7 @@
     const mine = Object.fromEntries(av.filter(a => a.event_id === e.id && !a.deleted_at).map(a => [a.player_id, a]));
     // effectif de base + renforts R3 que le coach a lui-même ajoutés à cette convocation
     const roster = mem.filter(m => m.team_season_id === e.team_season_id && P[m.player_id] && !m.deleted_at && (m.squad !== "renfort" || mine[m.player_id])).map(m => P[m.player_id]).sort((a, b) => full(a).localeCompare(full(b)));
-    return { roster, mine, all: pl.filter(p => !p.deleted_at) };
+    return { roster: roster.filter(p => !window.Memorial.gone(p, e.starts_at) || mine[p.id]), mine, all: pl.filter(p => !p.deleted_at && !window.Memorial.gone(p, e.starts_at)) };
   }, async mark(pid, status) {
     const id = await sha("avail:" + e.id + ":" + pid), old = await DB.get("match_availability", id);
     await DB.save("match_availability", { ...(old || {}), id, event_id: e.id, player_id: pid, status, convoked: status === "present", source: "coach", answered_at: new Date().toISOString(), deleted_at: null });
@@ -50,7 +50,7 @@
     const P = Object.fromEntries(pl.map(p => [p.id, p]));
     const roster = mem.filter(m => m.team_season_id === s.team_season_id && P[m.player_id] && m.squad !== "renfort").map(m => P[m.player_id]).sort((a, b) => full(a).localeCompare(full(b)));
     const mine = Object.fromEntries(att.filter(a => a.session_id === s.id).map(a => [a.player_id, a]));
-    return { roster, mine, all: pl.filter(p => !p.deleted_at) };
+    return { roster: roster.filter(p => !window.Memorial.gone(p, s.starts_at) || mine[p.id]), mine, all: pl.filter(p => !p.deleted_at && !window.Memorial.gone(p, s.starts_at)) };
   }
   async function mark(s, pid, status) {
     const id = await attId(s.id, pid), cur = (await DB.get("session_attendance", id)) || { id, session_id: s.id, player_id: pid, group_label: null };

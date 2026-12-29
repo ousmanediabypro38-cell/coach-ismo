@@ -56,7 +56,7 @@
     const raw = [...new Set([...(C.sel || []), ...convokedNow])];
     if (raw.length !== (C.sel || []).length) { await saveC(c => ({ ...c, sel: raw })); }
     const ids = raw.filter(id => P[id]);
-    const list = ids.map(id => P[id]).sort((a, b) => (jersey[a.id] ?? 999) - (jersey[b.id] ?? 999) || a.first_name.localeCompare(b.first_name));
+    const list = ids.map(id => P[id]).filter(p => !window.Memorial.gone(p, e.starts_at)).sort((a, b) => (jersey[a.id] ?? 999) - (jersey[b.id] ?? 999) || a.first_name.localeCompare(b.first_name));
 
     const now = Date.now(), d = new Date(e.starts_at);
     const timeTxt = K().hm(e.starts_at).replace(":", "h"), dayTxt = K().dayFmt.format(d);
@@ -110,7 +110,7 @@
     };
 
     // ajouter un joueur à l'envoi (renfort R3 par exemple) : il est aussi ajouté à la convocation
-    const free = teamMem.map(m => P[m.player_id]).filter(p => !ids.includes(p.id)).sort((a, b) => (ren.has(b.id) ? 1 : 0) - (ren.has(a.id) ? 1 : 0) || a.first_name.localeCompare(b.first_name));
+    const free = teamMem.map(m => P[m.player_id]).filter(p => !ids.includes(p.id) && !window.Memorial.gone(p, e.starts_at)).sort((a, b) => (ren.has(b.id) ? 1 : 0) - (ren.has(a.id) ? 1 : 0) || a.first_name.localeCompare(b.first_name));
     const addSel = h("select", {}, h("option", { value: "" }, "— ajouter un joueur (renfort R3…) —"), free.map(p => h("option", { value: p.id, selected: tab.add === p.id }, p.first_name + (p.last_name ? " " + p.last_name : "") + (ren.has(p.id) ? " (renfort R3)" : ""))));
     addSel.addEventListener("change", () => { tab.add = addSel.value; });
     const addOne = async () => {

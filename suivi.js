@@ -62,7 +62,7 @@
   }
   async function playersFor(tsId, onlyIds) {
     const r = await rosterOf(tsId);
-    return r.filter(x => onlyIds ? onlyIds.includes(x.p.id) : x.m.squad !== "renfort").map(x => ({ id: x.p.id, label: full(x.p), jersey: x.m.jersey_number }));
+    return r.filter(x => onlyIds ? onlyIds.includes(x.p.id) : (x.m.squad !== "renfort" && !window.Memorial.gone(x.p, null))).map(x => ({ id: x.p.id, label: full(x.p), jersey: x.m.jersey_number }));
   }
   // Séance : les joueurs présents (ou tout l'effectif si l'appel n'est pas fait)
   async function obsForSession(s, rerender) {
@@ -185,6 +185,8 @@
     } });
     return [
       h("button", { class: "small ghost back", onclick: back }, Icon("chevL", 18), team ? team.name : "Équipe"),
+      p.memorial ? h("section", { class: "card memorial" }, h("h3", { class: "tight" }, "✦ En mémoire de " + p.first_name),
+        h("p", { class: "sub" }, "Son profil, ses statistiques et son parcours restent ici. Il n'est plus proposé dans les appels, les convocations, les feuilles de match ni les liens de réponse.")) : null,
       h("div", { class: "playerhead" }, avatar(p, "lg"), h("div", {},
         h("div", { class: "btns wrap" }, h("button", { class: "small ghost", onclick: () => photoIn.click() }, Icon("upload", 16), p.photo ? "Changer la photo" : "Ajouter une photo"),
           p.photo ? h("button", { class: "small ghost danger", onclick: async () => { const cur = await DB.get("players", p.id); cur.photo = null; await DB.save("players", cur); rerender(); } }, "Retirer") : null), photoIn)),
