@@ -667,7 +667,8 @@ details.card > summary { cursor:pointer; list-style:none; padding:4px 0; }
 
 /* ---- Livre de playbook ---- */
 .paper.bk { position:relative; max-width:860px; padding:0; container-type:inline-size; font-family:Barlow, system-ui, sans-serif; border-radius:10px; overflow:hidden; }
-.bk * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.bk, .bk *, .pro, .pro * { -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+@media print { html, body { -webkit-print-color-adjust:exact; print-color-adjust:exact; } }
 .bk.light { background:#fff; color:#17221c; --bk-ac:#157a4e; --bk-mut:#5f7166; --bk-line:#d5ddd8; --bk-pan:#f2f6f3; --bk-ink:#0b1510; }
 .bk.dark { background:#000; color:#e8eeea; --bk-ac:#23b574; --bk-mut:#8fa69a; --bk-line:#1d2b24; --bk-pan:#0d1511; --bk-ink:#fff; }
 .bk-wrap { width:100%; table-layout:fixed; border-collapse:collapse; position:relative; z-index:1; } .bk-wrap td { padding:0; } .paper .bk-wrap td, .paper .bk-wrap th { color:inherit; } .bk-wrap td > section { padding-left:6cqw; padding-right:6cqw; } .bk-sp { display:none; }
@@ -711,7 +712,7 @@ details.card > summary { cursor:pointer; list-style:none; padding:4px 0; }
   .bk-wrap thead { display:table-header-group; } .bk-wrap tfoot { display:table-footer-group; } .bk-sp { display:block; } .bk-sp.top { height:15mm; } .bk-sp.bot { height:18mm; }
   .bk-cover { min-height:258mm; break-after:page; padding:0; }
   .bk-ghostc { display:none; }
-  .bk-ghostp { display:block; position:fixed; left:0; right:0; top:0; bottom:0; z-index:0; text-align:center; font:700 330mm/.9 "Barlow Condensed", sans-serif; color:#121212; overflow:hidden; white-space:nowrap; }
+  .bk-ghostp { display:block; position:fixed; left:0; right:0; top:0; bottom:0; z-index:0; background:#000; text-align:center; font:700 330mm/.9 "Barlow Condensed", sans-serif; color:#121212; overflow:hidden; white-space:nowrap; }
   .bk-toc { break-after:page; } .bk-cat { break-before:page; padding-top:0; }
   .bk > .bk-runfoot { display:flex; justify-content:space-between; position:fixed; left:14mm; right:14mm; bottom:7mm; font:600 8pt Barlow, sans-serif; letter-spacing:.14em; text-transform:uppercase; color:var(--bk-mut); z-index:2; }
   .bk-e { break-inside:auto; } .bk-e:not(:has(.bk-ds)) { break-inside:avoid; } .bk-eh, .bk-lead { break-after:avoid; }

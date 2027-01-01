@@ -82,7 +82,7 @@
         h("p", { class: "sub" }, "Dans la fenêtre d'impression, choisis « Enregistrer au format PDF » comme imprimante. Le PDF se partage ensuite comme n'importe quel fichier.")),
       h("article", { class: "paper bk " + theme },
         h("style", {}, theme === "dark" ? "@media print{@page{margin:0;size:A4}html,body{background:#000!important}}" : "@media print{@page{margin:0;size:A4}}"),
-        num && theme === "dark" ? h("div", { class: "bk-ghostp" }, num) : null,
+        theme === "dark" ? h("div", { class: "bk-ghostp" }, num || "") : null,
         h("div", { class: "bk-runfoot" }, h("span", {}, cur.team.name + " · Playbook"), h("span", {}, cur.season.label)),
         h("table", { class: "bk-wrap" }, h("thead", {}, h("tr", {}, h("td", {}, h("div", { class: "bk-sp top" })))), h("tfoot", {}, h("tr", {}, h("td", {}, h("div", { class: "bk-sp bot" })))), h("tbody", {}, h("tr", {}, h("td", {}, [
         h("section", { class: "bk-cover" },
