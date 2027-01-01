@@ -45,7 +45,7 @@
     const nb = k => all.filter(e => e.category === k).length;
     return [
       h("div", { class: "row" }, h("h2", {}, "Playbook"),
-        h("div", { class: "btns" }, h("button", { class: "ghost small", onclick: () => U().setView({ name: "importJson" }) }, Icon("upload", 18), "Importer"),
+        h("div", { class: "btns" }, h("button", { class: "ghost small", onclick: () => U().setView({ name: "playBook", ts: cur.ts.id }) }, Icon("copy", 18), "Livre PDF"), h("button", { class: "ghost small", onclick: () => U().setView({ name: "importJson" }) }, Icon("upload", 18), "Importer"),
           h("button", { class: "small", onclick: () => { delete fdraft.new; U().setView({ name: "playForm", cat: S.cat !== "all" ? S.cat : null }); } }, Icon("plus", 18), "Nouvelle fiche"))),
       teams.length > 1 ? h("div", { class: "chips filter" }, teams.map(x => h("button", { class: "chip" + (x.ts.id === cur.ts.id ? " on" : ""), onclick: () => { setTs(x.ts.id); U().setView({ name: "playbook" }); } }, x.team.name))) : null,
       h("p", { class: "sub" }, "Les systèmes de " + cur.team.name + " (" + cur.season.label + ") : tes appels, principes, variantes et vidéos."),

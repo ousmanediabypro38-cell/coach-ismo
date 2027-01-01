@@ -132,10 +132,22 @@
     }
     return m > eps ? simplify(p.slice(0, k + 1), eps).slice(0, -1).concat(simplify(p.slice(k), eps)) : [a, b];
   }
+  // Toutes les écritures du schéma passent dans une file : titre, légende et dessin ne s'écrasent plus entre eux.
+  let chain = Promise.resolve();
+  const patch = (T, id, fields) => (chain = chain.then(async () => { const c = await DB.get(T, id); if (!c) return; Object.assign(c, typeof fields === "function" ? fields() : fields); await DB.save(T, c); }).catch(() => {}));
   async function flush() {
     clearTimeout(ed.timer); ed.timer = null; if (!ed.id) return;
-    const T = ed.table || "playbook_diagrams", d = await DB.get(T, ed.id); if (!d) return;
-    d.data = { items: ed.items }; await DB.save(T, d);
+    await patch(ed.table || "playbook_diagrams", ed.id, () => ({ data: { items: ed.items } }));
+  }
+  // Saisie d'un texte dans une vraie fenêtre de l'appli (le prompt() du navigateur fige le clavier sur tablette)
+  function askText(title, init) {
+    return new Promise(res => {
+      const inp = h("input", { value: init || "", placeholder: "Texte", autofocus: true }); let done = false;
+      const fin = v => { if (!done) { done = true; res(v); } };
+      inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); const b = document.querySelector(".mfoot button:not(.ghost)"); if (b) b.click(); } });
+      window.Modal.open({ title, body: h("div", {}, inp), onclose: () => fin(null), actions: [{ label: "Annuler", close: true, onclick: () => fin(null) }, { label: "OK", primary: true, close: true, onclick: () => fin(inp.value) }] });
+      setTimeout(() => inp.focus(), 80);
+    });
   }
   const later = () => { clearTimeout(ed.timer); ed.timer = setTimeout(flush, 500); };
   const snap = () => { ed.hist.push(JSON.stringify(ed.items)); if (ed.hist.length > 40) ed.hist.shift(); };
@@ -166,7 +178,7 @@
       if (it && (tool === "select" || !it.p)) { drag = { kind: "move", i, from: p, moved: false, orig: JSON.parse(JSON.stringify(it)) }; snap(); return; }
       if (tool === "o" || tool === "x") { const n = nextNum(tool); if (!n) { U().toast("5 joueurs maximum de ce côté."); return; } snap(); ed.items.push({ t: tool, n, x: p[0], y: p[1] }); paint(); later(); }
       else if (tool === "b") { snap(); ed.items.push({ t: "b", x: p[0], y: p[1] }); paint(); later(); }
-      else if (tool === "txt") { const s = (prompt("Texte à écrire sur le schéma :") || "").trim(); if (s) { snap(); ed.items.push({ t: "txt", x: p[0], y: p[1], s }); paint(); later(); } }
+      else if (tool === "txt") { askText("Texte à écrire sur le schéma", "").then(r => { const s = (r || "").trim(); if (s) { snap(); ed.items.push({ t: "txt", x: p[0], y: p[1], s }); paint(); later(); } }); }
     });
     svg.addEventListener("pointermove", ev => {
       if (!drag) return; const p = pos(ev);
@@ -189,7 +201,7 @@
       if (!d0.moved) {          // simple touche : change le numéro d'un joueur, modifie un texte
         ed.hist.pop();
         if (it && (it.t === "o" || it.t === "x")) { snap(); it.n = it.n % 5 + 1; while (ed.items.some((o, k) => k !== d0.i && o.t === it.t && o.n === it.n)) it.n = it.n % 5 + 1; later(); }
-        else if (it && it.t === "txt") { const s = prompt("Texte :", it.s); if (s !== null) { snap(); if (s.trim()) it.s = s.trim(); else ed.items.splice(d0.i, 1); later(); } }
+        else if (it && it.t === "txt") { askText("Modifier le texte", it.s).then(s => { if (s !== null) { snap(); if (s.trim()) it.s = s.trim(); else ed.items.splice(ed.items.indexOf(it), 1); paint(); later(); } }); }
         paint();
       } else later();
     };
@@ -197,12 +209,14 @@
 
     const toolBtn = ([k, l]) => h("button", { type: "button", class: "chip dtool" + (ed.tool === k ? " on" : ""), onclick: () => { ed.tool = k; rerender(); } }, l);
     const title = h("input", { value: d.title || "", placeholder: "Titre (ex. Phase 1)" });
-    title.addEventListener("change", async () => { const c = await DB.get(T, d.id); c.title = title.value.trim() || null; await DB.save(T, c); });
+    let tt = null; const saveTitle = () => { clearTimeout(tt); return patch(T, d.id, { title: title.value.trim() || null }); };
+    title.addEventListener("input", () => { clearTimeout(tt); tt = setTimeout(saveTitle, 700); }); title.addEventListener("change", saveTitle);
     const note = h("textarea", { rows: 3, placeholder: "Ce qui se passe sur ce schéma : qui passe, qui coupe, qui écrane…" }, d.note || "");
-    note.addEventListener("change", async () => { const c = await DB.get(T, d.id); c.note = note.value.trim() || null; await DB.save(T, c); });
+    let nt = null; const saveNote = () => { clearTimeout(nt); return patch(T, d.id, { note: note.value.trim() || null }); };
+    note.addEventListener("input", () => { clearTimeout(nt); nt = setTimeout(saveNote, 700); }); note.addEventListener("change", saveNote);
     const hint = { select: "Fais glisser un élément. Touche un joueur pour changer son numéro.", o: "Touche le terrain pour poser un attaquant (1 à 5).", x: "Touche le terrain pour poser un défenseur.", b: "Touche pour poser le ballon.",
       move: "Trace d'un geste le déplacement : une flèche pleine.", dribble: "Trace le dribble : flèche en zigzag.", pass: "Trace la passe : flèche en pointillés.", screen: "Trace jusqu'à l'écran : la barre se pose au bout.", txt: "Touche pour écrire un texte. Touche un texte pour le modifier.", erase: "Touche un élément pour l'effacer." }[ed.tool];
-    const back = async () => { await flush(); leave(); };
+    const back = async () => { await saveTitle(); await saveNote(); await flush(); leave(); };
     return [
       h("button", { class: "small ghost back", onclick: back }, Icon("chevL", 18), eTitle),
       h("h2", {}, "Schéma"),
@@ -214,11 +228,11 @@
         h("button", { class: "small ghost danger", onclick: () => { if (!ed.items.length || !confirm("Tout effacer sur ce schéma ?")) return; snap(); ed.items = []; paint(); later(); } }, "Tout effacer"),
         h("button", { class: "small ghost", onclick: async () => { await flush(); await exportPng(render({ items: ed.items }), (eTitle + "-" + (title.value || "schema")).replace(/[^\w-]+/g, "_")); } }, Icon("upload", 16), "Exporter en image"),
         h("button", { class: "small", onclick: async () => {
-          await flush(); const c = await DB.get(T, d.id), n = await createNext(T, c, false);
+          await saveTitle(); await saveNote(); await flush(); const c = await DB.get(T, d.id), n = await createNext(T, c, false);
           ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: n.id, table: T });
         } }, Icon("copy", 16), "Enchaîner : phase suivante"),
         h("button", { class: "small ghost", onclick: async () => {
-          await flush(); const c = await DB.get(T, d.id), n = await createNext(T, c, true);
+          await saveTitle(); await saveNote(); await flush(); const c = await DB.get(T, d.id), n = await createNext(T, c, true);
           ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: n.id, table: T });
         } }, "Copier tel quel")),
       h("p", { class: "sub" }, "« Enchaîner » crée la phase d'après : les joueurs sont déjà au bout de leurs flèches et le ballon les suit, il ne reste qu'à tracer les nouveaux mouvements."),
