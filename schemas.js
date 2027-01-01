@@ -84,6 +84,43 @@
   // ---------- éditeur ----------
   const TOOLS = [["select", "Déplacer"], ["o", "Attaquant"], ["x", "Défenseur"], ["b", "Ballon"], ["move", "Déplacement"], ["dribble", "Dribble"], ["pass", "Passe"], ["screen", "Écran"], ["txt", "Texte"], ["erase", "Gomme"]];
   const LINES = ["move", "dribble", "pass", "screen"];
+  const clone = x => JSON.parse(JSON.stringify(x));
+
+  // Phase suivante : chaque joueur va au bout de sa flèche, le ballon suit (dribble) ou part vers le receveur (passe),
+  // puis les flèches disparaissent. On peut donc enchaîner les phases sans tout redessiner.
+  function advance(items) {
+    const src = clone(items), R = 48;
+    const pl = src.filter(i => i.t === "o" || i.t === "x"), ball = src.find(i => i.t === "b");
+    const lines = src.filter(i => i.p && i.p.length > 1);
+    const used = new Set(), start = new Map(), moved = new Map();       // joueur → position de départ / d'arrivée
+    pl.forEach(p => start.set(p, [p.x, p.y]));
+    const near = (p, kinds) => { let best = null, bd = R; lines.forEach(l => { if (used.has(l) || !kinds.includes(l.t)) return; const d = dist([p.x, p.y], l.p[0]); if (d < bd) { bd = d; best = l; } }); return best; };
+    // 1. déplacements / dribbles, puis écrans
+    pl.forEach(p => { const l = near(p, ["move", "dribble"]); if (l) { used.add(l); moved.set(p, l); } });
+    pl.forEach(p => { if (moved.has(p)) return; const l = near(p, ["screen"]); if (l) { used.add(l); moved.set(p, l); } });
+    // 2. ballon : qui l'a ? (le plus proche, dans un rayon raisonnable)
+    let holder = null, off = [20, 14];
+    if (ball) { let bd = 46; pl.forEach(p => { if (p.t !== "o") return; const d = dist([p.x, p.y], [ball.x, ball.y]); if (d < bd) { bd = d; holder = p; } }); if (holder) off = [ball.x - holder.x, ball.y - holder.y]; }
+    const passes = lines.filter(l => l.t === "pass");
+    const pass = holder ? passes.find(l => dist(start.get(holder), l.p[0]) < R + 20) || passes.find(l => dist([ball.x, ball.y], l.p[0]) < R) : ball ? passes.find(l => dist([ball.x, ball.y], l.p[0]) < R) : null;
+    // 3. on applique les déplacements
+    moved.forEach((l, p) => { const e = l.p[l.p.length - 1]; p.x = Math.round(e[0]); p.y = Math.round(e[1]); });
+    if (ball) {
+      if (pass) {
+        const e = pass.p[pass.p.length - 1]; let rc = null, rd = 70;
+        pl.forEach(p => { if (p.t !== "o" || p === holder) return; const d = Math.min(dist(start.get(p), e), dist([p.x, p.y], e)); if (d < rd) { rd = d; rc = p; } });   // receveur : proche du bout de la passe avant ou après son déplacement
+        if (rc) { ball.x = rc.x + off[0]; ball.y = rc.y + off[1]; } else { ball.x = Math.round(e[0]); ball.y = Math.round(e[1]); }
+      } else if (holder) { ball.x = holder.x + off[0]; ball.y = holder.y + off[1]; }
+    }
+    return src.filter(i => !i.p && i.t !== "txt");
+  }
+  async function createNext(T, d, plain) {
+    const isR = T === "routine_diagrams";
+    const all = (await DB.live(T)).filter(x => isR ? (x.routine_id === d.routine_id && x.block_key === d.block_key) : x.entry_id === d.entry_id);
+    const m = (d.title || "").match(/^(.*?)(\d+)\s*$/), t2 = m ? m[1] + (+m[2] + 1) : (d.title || "Schéma") + " (suite)";
+    const items = plain ? clone((d.data && d.data.items) || []) : advance((d.data && d.data.items) || []);
+    return DB.save(T, { ...(isR ? { routine_id: d.routine_id, block_key: d.block_key } : { entry_id: d.entry_id }), title: t2, note: null, court: "half", data: { items }, position: all.length });
+  }
   let ed = { id: null, items: [], hist: [], tool: "select", timer: null };
 
   function simplify(p, eps) {   // Ramer–Douglas–Peucker : garde la forme avec peu de points
@@ -176,12 +213,15 @@
         h("button", { class: "small ghost", onclick: () => { if (!ed.hist.length) return; ed.items = JSON.parse(ed.hist.pop()); paint(); later(); } }, "Annuler le dernier geste"),
         h("button", { class: "small ghost danger", onclick: () => { if (!ed.items.length || !confirm("Tout effacer sur ce schéma ?")) return; snap(); ed.items = []; paint(); later(); } }, "Tout effacer"),
         h("button", { class: "small ghost", onclick: async () => { await flush(); await exportPng(render({ items: ed.items }), (eTitle + "-" + (title.value || "schema")).replace(/[^\w-]+/g, "_")); } }, Icon("upload", 16), "Exporter en image"),
-        h("button", { class: "small ghost", onclick: async () => {
-          await flush(); const all = (await DB.live(T)).filter(x => isR ? (x.routine_id === e.id && x.block_key === d.block_key) : x.entry_id === e.id);
-          const m = (title.value || "").match(/^(.*?)(\d+)\s*$/), t2 = m ? m[1] + (+m[2] + 1) : (title.value || "Schéma") + " (suite)";
-          const n = await DB.save(T, { ...(isR ? { routine_id: e.id, block_key: d.block_key } : { entry_id: e.id }), title: t2, note: null, court: "half", data: { items: JSON.parse(JSON.stringify(ed.items)) }, position: all.length });
+        h("button", { class: "small", onclick: async () => {
+          await flush(); const c = await DB.get(T, d.id), n = await createNext(T, c, false);
           ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: n.id, table: T });
-        } }, Icon("copy", 16), "Dupliquer en phase suivante")),
+        } }, Icon("copy", 16), "Enchaîner : phase suivante"),
+        h("button", { class: "small ghost", onclick: async () => {
+          await flush(); const c = await DB.get(T, d.id), n = await createNext(T, c, true);
+          ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: n.id, table: T });
+        } }, "Copier tel quel")),
+      h("p", { class: "sub" }, "« Enchaîner » crée la phase d'après : les joueurs sont déjà au bout de leurs flèches et le ballon les suit, il ne reste qu'à tracer les nouveaux mouvements."),
       h("section", { class: "card" }, U().field("Titre", title), U().field("Légende", note)),
       h("div", { class: "btns wrap" }, h("button", { onclick: back }, Icon("check", 18), "Terminé"),
         h("button", { class: "ghost danger", onclick: async () => { if (!confirm("Supprimer ce schéma ?")) return; clearTimeout(ed.timer); const c = await DB.get(T, d.id); await DB.remove(T, c); ed = { id: null, items: [], hist: [], tool: "select", timer: null }; leave(); } }, Icon("trash", 18), "Supprimer le schéma")),
@@ -209,12 +249,17 @@
       const n = await DB.save("playbook_diagrams", { entry_id: e.id, title: list.length ? "Phase " + (list.length + 1) : "Phase 1", note: null, court: "half", data: { items: [] }, position: list.length });
       ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: n.id });
     } }, Icon("plus", 16), "Nouveau schéma");
-    return h("section", { class: "card" }, h("div", { class: "row tight" }, h("h3", { class: "tight" }, "Schémas"), add),
+    const last = list[list.length - 1];
+    const chain = last ? h("button", { class: "small ghost", onclick: async () => {
+      const n = await createNext("playbook_diagrams", last, false);
+      ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: n.id });
+    } }, Icon("copy", 16), "Enchaîner après « " + (last.title || "Schéma") + " »") : null;
+    return h("section", { class: "card" }, h("div", { class: "row tight" }, h("h3", { class: "tight" }, "Schémas"), h("div", { class: "btns wrap" }, chain, add)),
       list.length ? h("div", { class: "thumbs" }, list.map(d => h("button", { type: "button", class: "thumb", onclick: () => { ed = { id: null, items: [], hist: [], tool: "select", timer: null }; U().setView({ name: "playDiagram", id: d.id }); } },
         render(d.data, { label: d.title || "Schéma" }), h("strong", {}, d.title || "Schéma"), d.note ? h("span", { class: "sub" }, d.note) : null)))
         : h("p", { class: "sub" }, "Dessine le système au doigt sur un demi-terrain : joueurs, déplacements, dribbles, passes, écrans. Ajoute un schéma par phase."));
   }
 
-  window.DiagramUtil = { entrySection, render, exportPng, resetEditor: () => { ed = { id: null, items: [], hist: [], tool: "select", timer: null }; } };
+  window.DiagramUtil = { entrySection, advance, createNext, render, exportPng, resetEditor: () => { ed = { id: null, items: [], hist: [], tool: "select", timer: null }; } };
   Object.assign(window.Views, { playDiagram: editorView });
 })();
