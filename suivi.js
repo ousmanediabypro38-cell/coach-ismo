@@ -14,7 +14,7 @@
   // État des saisies hors de l'écran (l'appli se redessine à chaque synchronisation)
   const draft = {};                                   // observation en cours, par contexte
   const st = { filter: "all", nf: null, gf: { cycle: "", body: "" }, ef: null, lastCycle: "" };
-  const pdf = { profil: true, objectifs: true, bilan: false, nom: false, photo: true, stats: true };
+  const pdf = { model: "pro", profil: true, objectifs: true, bilan: false, nom: false, photo: true, stats: true };
 
   async function rosterOf(tsId) {
     const [mem, pl] = await Promise.all([DB.live("memberships"), DB.live("players")]);
@@ -254,6 +254,8 @@
     const lastBilan = entries.filter(e => e.player_id === p.id && e.kind === "bilan").sort((a, b) => (b.entry_date || "").localeCompare(a.entry_date || ""))[0];
     const name = pdf.nom ? full(p) : p.first_name;
     const statsBlock = window.StatsUtil ? await StatsUtil.pdfBlock(p, v.tsId) : null;
+    const proRows = window.StatsUtil ? (await StatsUtil.forPlayer(p.id, v.tsId, null, true)).filter(r => r.tracked || r.min != null || r.box) : [];
+    const proLogo = window.LogoUtil && team ? LogoUtil.img(LogoUtil.teamLogoSrc(team), "") : null;
     const has = { profil: !!(p.role_note || p.strengths || p.to_improve), obj: gl.length, bil: !!(lastBilan && lastBilan.body) };
     const sec = (title, body) => h("div", { class: "psec" }, h("h3", {}, title), body);
     const para = t => h("p", { class: "ptext" }, t);
@@ -275,10 +277,12 @@
         h("h2", {}, "PDF à partager"),
         h("p", { class: "sub" }, "Une version propre à envoyer à la joueuse ou à ses parents. Tes observations + / − et le détail des entretiens n'y sont jamais."),
         h("section", { class: "card" }, h("div", { class: "pdfopts" },
+          h("div", { class: "chips filter", style: "width:100%" }, [["pro", "Affiche pro (noir)"], ["classic", "Classique (blanc)"]].map(([k, l]) => h("button", { class: "chip" + (pdf.model === k ? " on" : ""), onclick: () => { pdf.model = k; rerender(); } }, l))),
           chk("profil", "Profil (rôle, points forts, axes)", !has.profil), chk("objectifs", "Objectifs", !has.obj), chk("bilan", "Dernier bilan", !has.bil), chk("nom", "Inclure le nom de famille"), chk("photo", "Inclure la photo", !p.photo), chk("stats", "Ses statistiques de match", !statsBlock)),
           h("div", { class: "btns wrap" },
             h("button", { onclick: () => window.print() }, Icon("copy", 18), "Imprimer / Enregistrer en PDF"),
             h("button", { class: "ghost", onclick: async () => { try { await navigator.clipboard.writeText(lines.join("\n")); U().toast("Texte copié."); } catch (e) { U().toast("Copie impossible sur cet appareil."); } } }, "Copier en texte")))),
+      pdf.model === "pro" ? window.PlayerPro.render({ p, m, team, season, name, has, cycles, gl, lastBilan, rows: proRows, pdf, logo: proLogo }) :
       h("article", { class: "paper" },
         h("header", { class: "phead" }, pdf.photo && p.photo ? h("img", { class: "pphoto", src: p.photo, alt: "" }) : h("div", { class: "pmark" }, "7"),
           h("div", {}, h("h1", {}, name), h("div", { class: "psub" }, [m.jersey_number != null ? "N° " + m.jersey_number : null, p.position, team && team.name, season && season.label].filter(Boolean).join(" · ")))),
