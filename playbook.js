@@ -27,6 +27,58 @@
     return { teams, cur };
   }
 
+  // ---------- échange de textes (export pour Claude / import corrigé) ----------
+  const XF = ["title", "call_name", "status", "summary", "principles", "technical", "variants", "videos"];
+  const pad2 = n => String(n).padStart(2, "0");
+  const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); };
+  async function sendFile(obj, name) {
+    const file = new File([JSON.stringify(obj, null, 1)], name, { type: "application/json" });
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return true; } } catch (e) { if (e && e.name === "AbortError") return false; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); return true;
+  }
+  async function exportTexts(cur) {
+    const entries = (await DB.live("playbook_entries")).filter(e => e.team_season_id === cur.ts.id);
+    const ids = new Set(entries.map(e => e.id));
+    const diags = (await DB.live("playbook_diagrams")).filter(d => ids.has(d.entry_id));
+    const byId = Object.fromEntries(entries.map(e => [e.id, e]));
+    const out = { app: "coach-ismo", kind: "playbook-texts", team: cur.team.name, exported_at: new Date().toISOString(),
+      entries: entries.map(e => { const o = { id: e.id, category: e.category }; XF.forEach(k => o[k] = e[k] == null ? null : e[k]); return o; }),
+      diagrams: diags.map(d => ({ id: d.id, entry_id: d.entry_id, entry_title: byId[d.entry_id].title, position: d.position || 0, title: d.title || null, note: d.note || null })) };
+    const slug = cur.team.name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+    return sendFile(out, "playbook-" + slug + "-" + today() + ".json");
+  }
+  async function importTexts(file, cur) {
+    const data = JSON.parse(await file.text());
+    if (!data || data.kind !== "playbook-texts") throw new Error("Ce fichier n'est pas un export de playbook.");
+    const undo = { entries: [], diagrams: [] }; let n = 0, m = 0;
+    for (const r of data.entries || []) {
+      const old = r.id && await DB.get("playbook_entries", r.id);
+      if (!old || old.team_season_id !== cur.ts.id) continue;
+      const patch = {}; XF.forEach(k => { if (k in r && (r[k] || null) !== (old[k] || null) && !(k === "title" && !r[k])) patch[k] = r[k] || null; });
+      if (!Object.keys(patch).length) continue;
+      const prev = {}; Object.keys(patch).forEach(k => prev[k] = old[k] == null ? null : old[k]);
+      undo.entries.push({ id: old.id, prev }); await DB.save("playbook_entries", { ...old, ...patch }); n++;
+    }
+    for (const r of data.diagrams || []) {
+      const old = r.id && await DB.get("playbook_diagrams", r.id);
+      if (!old) continue;
+      const patch = {}; ["title", "note"].forEach(k => { if (k in r && (r[k] || null) !== (old[k] || null)) patch[k] = r[k] || null; });
+      if (!Object.keys(patch).length) continue;
+      const prev = {}; Object.keys(patch).forEach(k => prev[k] = old[k] == null ? null : old[k]);
+      undo.diagrams.push({ id: old.id, prev }); await DB.save("playbook_diagrams", { ...old, ...patch }); m++;
+    }
+    if (n || m) await DB.setMeta("pb_undo", JSON.stringify(undo));
+    return { n, m };
+  }
+  async function undoImport() {
+    const raw = await DB.getMeta("pb_undo"); if (!raw) return null;
+    const u = JSON.parse(raw); let k = 0;
+    for (const r of u.entries || []) { const old = await DB.get("playbook_entries", r.id); if (old) { await DB.save("playbook_entries", { ...old, ...r.prev }); k++; } }
+    for (const r of u.diagrams || []) { const old = await DB.get("playbook_diagrams", r.id); if (old) { await DB.save("playbook_diagrams", { ...old, ...r.prev }); k++; } }
+    await DB.setMeta("pb_undo", ""); return k;
+  }
+  const xmsg = { t: "" };
+
   // ---------- liste ----------
   async function listView() {
     const { teams, cur } = await pickTeam();
@@ -43,6 +95,20 @@
       e.category === "lexique" ? null : h("span", { class: "pill " + STATUS[e.status || "a_installer"].c }, STATUS[e.status || "a_installer"].n), Icon("chevR", 18));
     const groups = S.cat === "all" ? Object.keys(CAT).map(k => [k, list.filter(e => e.category === k)]).filter(g => g[1].length) : [[S.cat, list]];
     const nb = k => all.filter(e => e.category === k).length;
+    const hasUndo = !!(await DB.getMeta("pb_undo"));
+    const pickX = h("input", { type: "file", accept: ".json,application/json", class: "hidden", onchange: async ev => {
+      const f = ev.target.files[0]; if (!f) return; ev.target.value = "";
+      try { const r = await importTexts(f, cur); xmsg.t = r.n || r.m ? "Textes appliqués : " + r.n + " fiche(s) et " + r.m + " légende(s) de schéma mises à jour." : "Rien à changer : les textes sont déjà identiques."; }
+      catch (e) { xmsg.t = "Impossible : " + (e.message || e); }
+      U().setView({ name: "playbook" });
+    } });
+    const xcard = h("section", { class: "card" }, h("h3", { class: "tight" }, "Échange de textes avec Claude"),
+      h("p", { class: "sub" }, "Envoie les textes de " + cur.team.name + " (fiches et légendes des schémas, sans les dessins) dans un fichier. Claude le corrige, tu le remets ici. Rien n'est supprimé et tu peux annuler."),
+      xmsg.t ? h("p", { class: "sub", style: "color:var(--accent)" }, xmsg.t) : null,
+      h("div", { class: "btns wrap" },
+        h("button", { class: "small", onclick: async () => { if (await exportTexts(cur)) { xmsg.t = "Fichier prêt : envoie-le à Claude."; U().setView({ name: "playbook" }); } } }, Icon("upload", 18), "Exporter les textes"),
+        h("button", { class: "small ghost", onclick: () => pickX.click() }, "Importer le fichier corrigé"),
+        hasUndo ? h("button", { class: "small ghost", onclick: async () => { if (!confirm("Annuler le dernier import de textes ?")) return; const k = await undoImport(); xmsg.t = "Import annulé (" + k + " élément(s) remis comme avant)."; U().setView({ name: "playbook" }); } }, "Annuler le dernier import") : null, pickX));
     return [
       h("div", { class: "row" }, h("h2", {}, "Playbook"),
         h("div", { class: "btns" }, h("button", { class: "ghost small", onclick: () => U().setView({ name: "playBook", ts: cur.ts.id }) }, Icon("copy", 18), "Livre PDF"), h("button", { class: "ghost small", onclick: () => U().setView({ name: "importJson" }) }, Icon("upload", 18), "Importer"),
@@ -56,6 +122,7 @@
         : U().empty("court", all.length ? "Aucun résultat" : "Playbook vide pour cette équipe",
           all.length ? "Essaie un autre mot ou une autre catégorie." : "Écris ta première fiche, ou importe tes notes OneNote de systèmes.",
           all.length ? null : h("button", { onclick: () => U().setView({ name: "playForm" }) }, Icon("plus", 18), "Écrire une fiche")),
+      all.length ? xcard : null,
     ];
   }
 

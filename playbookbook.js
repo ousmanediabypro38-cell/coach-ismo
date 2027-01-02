@@ -34,6 +34,13 @@
     const lines = t => (t || "").split(/\n|•/).map(x => x.replace(/^[-–—*\s]+/, "").trim()).filter(Boolean);
     const code = (e) => { const k = Object.keys(CAT).indexOf(e.category); return "ADSTL"[k] + (list.filter(x => x.category === e.category).indexOf(e) + 1); };
     const bl = t => { const l = lines(t); return l.length > 1 ? h("ul", { class: "bk-ul" }, l.map(x => h("li", {}, x))) : h("p", {}, l[0] || ""); };
+    // Légende d'un schéma : une ligne = un paragraphe ; « - » = puce ; deux espaces avant « - » = sous-puce
+    const longNote = n => n && (n.length > 260 || n.split(/\n/).filter(x => x.trim()).length > 3);
+    const noteEl = n => {
+      const ls = n.split(/\n/).filter(x => x.trim());
+      if (ls.length === 1 && !/^\s*[-•–]/.test(ls[0])) return h("span", {}, ls[0].trim());
+      return h("div", { class: "bk-note" }, ls.map(l => { const b = /^(\s*)[-•–]\s*(.*)$/.exec(l); return b ? h("div", { class: "bk-nb" + (b[1].length >= 2 ? " sub" : "") }, b[2]) : h("div", { class: "bk-np" }, l.trim()); }));
+    };
     const entry = e => {
       const ds = O.diag ? dg(e.id).filter(d => d.data && d.data.items && d.data.items.length) : [];
       const sm = (e.summary || "").trim(), pr = (e.principles || "").trim(), te = (e.technical || "").trim(), va = O.variants ? (e.variants || "").trim() : "", vi = O.videos ? (e.videos || "").trim() : "";
@@ -44,8 +51,8 @@
         sm ? h("p", { class: "bk-lead" }, sm) : null,
         pr || te ? h("div", { class: "bk-cols" + (pr && te ? "" : " one") }, pr ? h("div", {}, h("h4", {}, "Principes"), bl(pr)) : null, te ? h("div", {}, h("h4", {}, "Axes techniques"), bl(te)) : null) : null,
         va ? h("div", { class: "bk-var" }, h("h4", {}, "Variantes et évolutions"), bl(va)) : null,
-        ds.length ? h("div", { class: "bk-ds" }, ds.map((d, i) => h("figure", { class: "bk-d" }, window.DiagramUtil.render(d.data, { label: d.title || "Schéma" }),
-          h("figcaption", {}, h("b", {}, (ds.length > 1 ? (i + 1) + ". " : "") + (d.title || "Schéma")), d.note ? h("span", {}, d.note) : null)))) : null,
+        ds.length ? h("div", { class: "bk-ds" }, ds.map((d, i) => h("figure", { class: "bk-d" + (longNote(d.note) ? " long" : "") }, window.DiagramUtil.render(d.data, { label: d.title || "Schéma" }),
+          h("figcaption", {}, h("b", {}, (ds.length > 1 ? (i + 1) + ". " : "") + (d.title || "Schéma")), d.note ? noteEl(d.note) : null)))) : null,
         vi ? h("div", { class: "bk-vid" }, h("h4", {}, "Vidéos et liens"), bl(vi)) : null);
     };
     const cats2 = cats, tot = list.filter(e => e.category !== "lexique").length;

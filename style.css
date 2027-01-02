@@ -705,6 +705,8 @@ details.card > summary { cursor:pointer; list-style:none; padding:4px 0; }
 .bk-vid { margin-top:2.4cqw; } .bk-vid p, .bk-vid li { overflow-wrap:anywhere; }
 .bk-ds { display:flex; flex-wrap:wrap; gap:2.2cqw; margin-top:2.4cqw; }
 .bk-d { margin:0; break-inside:avoid; flex:0 0 calc(50% - 1.3cqw); min-width:0; } .bk-d .dsvg { border:.25cqw solid var(--bk-line); border-radius:1cqw; } .bk-d figcaption { display:grid; gap:.3cqw; margin-top:1cqw; font-size:2.2cqw; color:var(--bk-mut); } .bk-d figcaption b { color:var(--bk-ink); font-size:2.4cqw; }
+.bk-d.long { flex:0 0 100%; display:grid; grid-template-columns:46% 1fr; gap:0 2.6cqw; align-items:start; } .bk-d.long .dsvg { grid-row:1 / span 2; } .bk-d.long figcaption { margin-top:0; }
+.bk-note { display:grid; gap:.7cqw; margin-top:.4cqw; } .bk-np, .bk-nb { font-size:2.2cqw; line-height:1.4; color:var(--bk-ink); opacity:.92; } .bk-nb { position:relative; padding-left:2.6cqw; } .bk-nb::before { content:""; position:absolute; left:0; top:.9cqw; width:1cqw; height:1cqw; border-radius:50%; background:var(--bk-ac); } .bk-nb.sub { margin-left:3cqw; } .bk-nb.sub::before { background:none; border:.25cqw solid var(--bk-ac); width:.8cqw; height:.8cqw; }
 .bk-lxg { display:grid; grid-template-columns:1fr 1fr; gap:0 5cqw; } .bk-lx { display:grid; gap:.3cqw; padding:1.8cqw 0; border-bottom:.2cqw solid var(--bk-line); break-inside:avoid; } .bk-lx b { font:700 3.2cqw "Barlow Condensed", sans-serif; letter-spacing:.04em; text-transform:uppercase; color:var(--bk-ac); } .bk-lx span { font-size:2.5cqw; line-height:1.4; }
 @media print {
   .paper.bk { border-radius:0; max-width:none; overflow:visible; }
